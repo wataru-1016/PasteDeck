@@ -1,6 +1,11 @@
 import PasteCore
 import SwiftUI
 
+/// macOS 27 SDK では `@State` がマクロとしても宣言され、コンパイラはマクロを優先する。
+/// その実装（SwiftUIMacros）は Command Line Tools に同梱されないため、
+/// 型エイリアス経由で従来のプロパティラッパーを指定する
+typealias StateWrapper = SwiftUI.State
+
 extension ItemKind {
     var symbolName: String {
         switch self {
@@ -33,7 +38,7 @@ struct ItemCardView: View {
     /// 選ぼうとしたクリックの手ぶれでカードが飛び出してしまう
     private static let dragThreshold: CGFloat = 8
 
-    @State private var isHovering = false
+    @StateWrapper private var isHovering = false
 
     private static let relativeFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
@@ -215,7 +220,7 @@ private struct TextBodyView: View {
     let item: ClipboardItem
     let persistence: Persistence
 
-    @State private var richText: AttributedString?
+    @StateWrapper private var richText: AttributedString?
 
     var body: some View {
         content
@@ -253,7 +258,7 @@ private struct TextBodyView: View {
 private struct FileListBodyView: View {
     let item: ClipboardItem
 
-    @State private var linkStatus: FileLinkStatus = .available
+    @StateWrapper private var linkStatus: FileLinkStatus = .available
 
     private var urls: [URL] {
         (item.fileURLs ?? []).compactMap { URL(string: $0) }
@@ -315,7 +320,7 @@ private struct FileThumbnailView: View {
     let url: URL
     let cacheKey: String
 
-    @State private var thumbnail: NSImage?
+    @StateWrapper private var thumbnail: NSImage?
 
     var body: some View {
         Rectangle()
@@ -347,7 +352,7 @@ private struct ImageThumbnailView: View {
     let item: ClipboardItem
     let persistence: Persistence
 
-    @State private var thumbnail: NSImage?
+    @StateWrapper private var thumbnail: NSImage?
 
     var body: some View {
         // scaledToFill した Image を直接レイアウトに置くと親のサイズ提案を超えて
