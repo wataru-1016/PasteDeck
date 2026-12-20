@@ -8,6 +8,8 @@ extension ImageTool {
         case .redaction: return "黒塗り"
         case .mosaic: return "モザイク"
         case .pen: return "ペン"
+        case .highlighter: return "ハイライター"
+        case .stamp: return "番号"
         case .arrow: return "矢印"
         case .rectangle: return "四角"
         case .ellipse: return "丸"
@@ -21,6 +23,8 @@ extension ImageTool {
         case .redaction: return "rectangle.fill"
         case .mosaic: return "square.grid.3x3.fill"
         case .pen: return "scribble"
+        case .highlighter: return "highlighter"
+        case .stamp: return "number.circle"
         case .arrow: return "arrow.up.right"
         // 黒塗り（rectangle.fill）と塗りの有無で描き分ける。同じ四角でも用途が違う
         case .rectangle: return "rectangle"
@@ -36,6 +40,8 @@ extension ImageTool {
         case .redaction: return "隠したい場所をドラッグで囲みます"
         case .mosaic: return "囲んだ範囲を粗いマス目に置き換えます"
         case .pen: return "ドラッグでなぞって描きます"
+        case .highlighter: return "ドラッグで半透明の線を引きます"
+        case .stamp: return "画像を押して番号を置きます"
         case .arrow: return "始点から終点へドラッグします"
         case .rectangle: return "囲みたい範囲をドラッグします（枠だけを描きます）"
         case .ellipse: return "ドラッグした範囲に収まる丸を描きます"
@@ -47,7 +53,7 @@ extension ImageTool {
     /// 道具を切り替える数字キー。`PanelController.tool(forKeyCode:)` と並びを合わせる
     var shortcutKey: String {
         guard let index = Self.allCases.firstIndex(of: self) else { return "" }
-        return String(index + 1)
+        return NumberKeyRules.toolKeyLabel(forIndex: index) ?? ""
     }
 }
 
@@ -83,7 +89,7 @@ extension StrokeWeight {
 /// （別ウィンドウにするとパネルが key を失って閉じてしまう）。
 ///
 /// キー操作は `PanelController.handleImageEditingKey(_:modifiers:)` が担当する
-/// （⌘↩ で保存、⌘Z で取り消し、esc で中止、1〜8 で道具の切り替え）
+/// （⌘↩ で保存、⌘Z で取り消し、esc で中止、1〜9、0 で道具の切り替え）
 struct ImageEditorOverlay: View {
     @ObservedObject var viewModel: PanelViewModel
 
@@ -109,6 +115,7 @@ struct ImageEditorOverlay: View {
             }
             toolbar
             styleBar
+            resizeBar
             canvas
             footer
         }
@@ -157,20 +164,29 @@ struct ImageEditorOverlay: View {
     /// 切り抜きを反映した、書き出し後の大きさ
     private func currentSizeLabel(_ source: ImageEditSource) -> String {
         let rect = ImageEditRules.cropRect(in: viewModel.imageEdits, imageSize: source.size)
+        let size = ImageEditRules.resizedSize(rect.integral.size, target: viewModel.imageResizeTarget)
         return ImageEditRules.sizeLabel(
-            pixelWidth: Int(rect.width.rounded()),
-            pixelHeight: Int(rect.height.rounded())
+            pixelWidth: Int(size.width),
+            pixelHeight: Int(size.height)
         )
     }
 
     // MARK: - 道具
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
+        ViewThatFits(in: .horizontal) {
+            toolRow(showLabels: true)
+            toolRow(showLabels: false)
+        }
+    }
+
+    private func toolRow(showLabels: Bool) -> some View {
+        HStack(spacing: 4) {
             ForEach(ImageTool.allCases, id: \.self) { tool in
                 ToolChip(
                     tool: tool,
                     isSelected: viewModel.imageTool == tool,
+                    showLabel: showLabels,
                     action: { viewModel.imageTool = tool }
                 )
             }
@@ -195,7 +211,7 @@ struct ImageEditorOverlay: View {
         let tool = viewModel.imageTool
         return HStack(spacing: 10) {
             if tool.usesStyle {
-                ForEach(StrokeColor.choices) { choice in
+                ForEach(tool == .highlighter ? Array(StrokeColor.choices.prefix(4)) : StrokeColor.choices) { choice in
                     ColorSwatch(
                         choice: choice,
                         isSelected: viewModel.imageColor == choice.color,
@@ -243,6 +259,32 @@ struct ImageEditorOverlay: View {
         let lower = Int(ImageEditRules.minFontSize)
         guard let source = viewModel.editingImage else { return lower...lower }
         return lower...Int(ImageEditRules.maxFontSize(forImageSize: source.size))
+    }
+
+    private var resizeBar: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack {
+                Text("リサイズ").font(.caption)
+                ForEach([100, 75, 50, 25], id: \.self) { percent in
+                    Button("\(percent)%") { viewModel.setResizePercent(percent) }.controlSize(.small)
+                }
+                ResizeWidthField(width: Binding(
+                    get: { Int(viewModel.imageOutputSize.width) },
+                    set: { viewModel.imageResizeTarget = .width($0) }
+                ), isEditing: $viewModel.isEditingImageWidth)
+                Spacer()
+                Picker("形式", selection: $viewModel.imageExportFormat) {
+                    ForEach(viewModel.imageExportFormats, id: \.self) { format in Text(format.label).tag(format) }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+                Button("形式変換コピー") { viewModel.copyExportedImage() }.disabled(viewModel.editingImage == nil)
+            }
+            Text(viewModel.imageExportFeedback ?? " ")
+                .font(.caption)
+                .lineLimit(1)
+                .frame(height: 15, alignment: .trailing)
+        }
     }
 
     // MARK: - キャンバス
@@ -303,10 +345,11 @@ struct ImageEditorOverlay: View {
 
     /// 何かを打っている間は ↩ と esc の意味が変わるため、案内も差し替える
     private var keyHint: String {
+        if viewModel.isEditingImageWidth { return "↩ 幅を確定" }
         if viewModel.isEditingImageTextSize { return "↩ 大きさを確定" }
         return viewModel.isTypingImageText
             ? "↩ 文字を確定　esc 入力を取り消す"
-            : "1〜8 道具　⌘Z 取り消し　⌘↩ 上書き保存　⇧⌘↩ 新規保存　esc 中止"
+            : "1〜9、0 道具　⌘Z 取り消し　⌘↩ 上書き保存　⇧⌘↩ 新規保存　esc 中止"
     }
 }
 
@@ -314,6 +357,7 @@ struct ImageEditorOverlay: View {
 private struct ToolChip: View {
     let tool: ImageTool
     let isSelected: Bool
+    let showLabel: Bool
     let action: () -> Void
 
     var body: some View {
@@ -321,8 +365,7 @@ private struct ToolChip: View {
             HStack(spacing: 5) {
                 Image(systemName: tool.symbolName)
                     .font(.system(size: 11, weight: .semibold))
-                Text(tool.label)
-                    .font(.caption.weight(.medium))
+                if showLabel { Text(tool.label).font(.caption.weight(.medium)) }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
@@ -333,6 +376,22 @@ private struct ToolChip: View {
         }
         .buttonStyle(.plain)
         .help("\(tool.label)（\(tool.shortcutKey)）")
+    }
+}
+
+private struct ResizeWidthField: View {
+    @Binding var width: Int
+    @Binding var isEditing: Bool
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("幅").font(.caption)
+            TextField("幅", value: $width, format: .number)
+                .frame(width: 65).focused($focused).onSubmit { focused = false }
+            Text("px").font(.caption)
+        }
+        .onChange(of: focused) { _, value in isEditing = value }
+        .onChange(of: isEditing) { _, value in if !value { focused = false } }
     }
 }
 
@@ -587,26 +646,36 @@ private struct ImageEditCanvas: View {
         }
 
         switch stroke.tool {
-        case .pen:
+        case .pen, .highlighter:
             guard let first = stroke.points.first else { return }
             guard stroke.points.count > 1 else {
                 let center = toCanvas(first)
-                let dot = CGRect(
-                    x: center.x - lineWidth / 2,
-                    y: center.y - lineWidth / 2,
-                    width: lineWidth,
-                    height: lineWidth
-                )
-                context.fill(Path(ellipseIn: dot), with: .color(color))
+                let width = lineWidth * (stroke.tool == .highlighter ? 3.5 : 1)
+                let dot = CGRect(x: center.x - width / 2, y: center.y - width / 2, width: width, height: width)
+                var layer = context
+                if stroke.tool == .highlighter { layer.blendMode = .multiply }
+                layer.fill(Path(ellipseIn: dot), with: .color(color))
                 return
             }
             var path = Path()
             path.addLines(stroke.points.map(toCanvas))
-            context.stroke(
-                path,
-                with: .color(color),
-                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-            )
+            if stroke.tool == .highlighter {
+                var layer = context
+                layer.blendMode = .multiply
+                layer.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth * 3.5, lineCap: .butt, lineJoin: .round))
+            } else {
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            }
+
+        case .stamp:
+            guard let center = stroke.points.first, let number = stroke.stampNumber else { return }
+            let point = toCanvas(center)
+            let imageDiameter = stroke.stampDiameter ?? ImageEditRules.stampDiameter(lineWidth: stroke.lineWidth)
+            let diameter = imageDiameter / fit.scale
+            let rect = CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2, width: diameter, height: diameter)
+            context.fill(Path(ellipseIn: rect), with: .color(color))
+            let text = Text(String(number)).font(ImageTextStyle.swiftUIFont(size: ImageEditRules.stampFontSize(diameter: imageDiameter, number: number) / fit.scale)).foregroundStyle(ImageEditRules.stampTextColor(for: stroke.color).swiftUIColor)
+            context.draw(text, at: point, anchor: .center)
 
         case .redaction:
             guard let rect = stroke.rect else { return }

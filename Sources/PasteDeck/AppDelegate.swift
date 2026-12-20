@@ -33,6 +33,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pasteService = PasteService(store: store, monitor: monitor)
 
         let viewModel = PanelViewModel(store: store)
+        viewModel.onCopyExportedImage = { [weak self] url in
+            guard let self else { return false }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            let copied = pasteboard.writeObjects([url as NSURL])
+            if copied { self.monitor.ignoreNextChange() }
+            return copied
+        }
         panelController = PanelController(viewModel: viewModel)
         panelController.onPaste = { [weak self] item, alternate in
             self?.pasteService.paste(item, alternate: alternate)

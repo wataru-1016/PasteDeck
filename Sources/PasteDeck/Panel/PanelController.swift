@@ -327,6 +327,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     ) -> NSEvent? {
         // 数値欄が先。文字の入力欄を出したまま大きさを変えることがあり、
         // そのとき打った数字は道具の切り替えではなく数値欄へ届かなければならない
+        if viewModel.isEditingImageWidth {
+            if [53, 36, 76].contains(event.keyCode) { viewModel.isEditingImageWidth = false; return nil }
+            return event
+        }
         if viewModel.isEditingImageTextSize {
             return handleImageTextSizeKey(event)
         }
@@ -397,10 +401,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         modifiers.contains(.shift) ? .addNew : .overwrite
     }
 
-    /// 1〜8 で道具を切り替える。並びは編集画面のツールバーと同じ。
-    /// 道具は 8 つしかないため、9 は空振りさせる
+    /// 1〜9、0 でツールバーの道具を切り替える。
     private static func tool(forKeyCode keyCode: UInt16) -> ImageTool? {
-        guard let index = NumberKeyRules.index(forKeyCode: keyCode),
+        guard let index = NumberKeyRules.toolIndex(forKeyCode: keyCode),
               index < ImageTool.allCases.count
         else { return nil }
         return ImageTool.allCases[index]

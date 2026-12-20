@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
 import PasteCore
 
 /// パネル UI の状態（検索・フィルター・選択）を管理する
@@ -31,6 +32,9 @@ final class PanelViewModel: ObservableObject {
             guard oldValue != imageTool else { return }
             // 入力途中の文字は道具を変えた時点で書き込む。捨てると打ち直しになる
             commitImageText()
+            if imageTool == .highlighter && StrokeColor.choices.suffix(2).contains(where: { $0.color == imageColor }) {
+                imageColor = StrokeColor.choices[1].color
+            }
         }
     }
     /// 選んでいる色と太さ。編集画面を閉じても持ち越す（毎回選び直すのは煩わしい）
@@ -42,6 +46,44 @@ final class PanelViewModel: ObservableObject {
     @Published private(set) var imageTextSize = ImageEditRules.minFontSize
     /// 大きさの数値欄に入力しているか。打った数字が道具の切り替えに吸われないようにする
     @Published var isEditingImageTextSize = false
+    @Published var isEditingImageWidth = false
+    @Published var imageResizeTarget: ImageResizeTarget = .original
+    @Published var imageExportFormat: ImageExportFormat = .png
+    @Published var imageExportFeedback: String?
+    var onCopyExportedImage: ((URL) -> Bool)?
+    var imageExportFormats: [ImageExportFormat] {
+        let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
+        return ImageExportFormat.allCases.filter { $0 != .avif || types.contains($0.typeIdentifier) }
+    }
+    var imageCropSize: CGSize {
+        guard let source = editingImage else { return .zero }
+        return ImageEditRules.cropRect(in: imageEdits, imageSize: source.size).integral.size
+    }
+    var imageOutputSize: CGSize {
+        ImageEditRules.resizedSize(imageCropSize, target: imageResizeTarget)
+    }
+    func setResizePercent(_ percent: Int) {
+        imageResizeTarget = percent == 100 ? .original : .percent(percent)
+    }
+    func copyExportedImage() {
+        guard let source = editingImage, let item = editingImageItem else { return }
+        commitImageText()
+        guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits, width: Int(imageOutputSize.width)),
+              let imageSource = CGImageSourceCreateWithData(output.png as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
+              let data = ImageAnnotationRenderer.encode(image, format: imageExportFormat, logicalScale: source.logicalScale),
+              let url = ImageFileExporter.write(data: data, item: item, fileExtension: imageExportFormat.fileExtension),
+              onCopyExportedImage?(url) == true else {
+            imageEditError = "形式変換コピーに失敗しました"
+            return
+        }
+        imageEditError = nil
+        let feedback = "\(imageExportFormat.label)・\(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) をコピーしました"
+        imageExportFeedback = feedback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            if self?.imageExportFeedback == feedback { self?.imageExportFeedback = nil }
+        }
+    }
     /// 確定済みの操作。末尾から取り消す（⌘Z）
     @Published private(set) var imageEdits: [ImageEdit] = []
     /// ドラッグ中の操作。離すまで `imageEdits` には入れない
@@ -365,6 +407,8 @@ final class PanelViewModel: ObservableObject {
 
         if imageDraftPoints.isEmpty {
             imageDraftPoints = [point]
+        } else if imageTool == .stamp {
+            return
         } else if imageTool.usesAllPoints {
             imageDraftPoints.append(point)
         } else {
@@ -452,13 +496,13 @@ final class PanelViewModel: ObservableObject {
         commitImageText()
         // 何も描いていなければ、どちらの保存でも履歴に触れずに閉じる。
         // 新規で増やしても元と同じ画像が並ぶだけで、探すときの邪魔にしかならない
-        guard let source = editingImage, ImageEditRules.shouldSave(imageEdits) else {
+        guard let source = editingImage, (ImageEditRules.shouldSave(imageEdits) || (imageOutputSize != imageCropSize)) else {
             endEditing()
             return
         }
 
         // フル解像度への描き込みはここで一度だけ行う。保存を押した直後の一瞬なので同期で処理する
-        guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits) else {
+        guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits, width: Int(imageOutputSize.width)) else {
             imageEditError = "画像を書き出せませんでした"
             return
         }
@@ -500,11 +544,21 @@ final class PanelViewModel: ObservableObject {
             guard imageDraftPoints.count >= 2 else { return nil }
             return .crop(ImageEditRules.rect(from: first, to: last))
         }
+        let points: [CGPoint]
+        var stampDiameter: CGFloat?
+        if imageTool == .stamp, let source = editingImage {
+            let bounds = ImageEditRules.cropRect(in: imageEdits, imageSize: source.size)
+            let diameter = ImageEditRules.stampDiameter(lineWidth: lineWidth, in: bounds)
+            stampDiameter = diameter
+            points = [ImageEditRules.stampCenter(first, diameter: diameter, in: bounds)]
+        } else { points = imageDraftPoints }
         return .stroke(ImageStroke(
             tool: imageTool,
-            points: imageDraftPoints,
+            points: points,
             lineWidth: lineWidth,
-            color: imageColor
+            color: imageColor,
+            stampNumber: imageTool == .stamp ? ImageEditRules.nextStampNumber(in: imageEdits) : nil,
+            stampDiameter: stampDiameter
         ))
     }
 
@@ -532,6 +586,9 @@ final class PanelViewModel: ObservableObject {
         imageTextAnchor = nil
         imageText = ""
         isEditingImageTextSize = false
+        isEditingImageWidth = false
+        imageResizeTarget = .original
+        imageExportFeedback = nil
         imageEditError = nil
         // 読み込み中だった場合、あとから届く結果を捨てさせる
         imageLoadToken = UUID()

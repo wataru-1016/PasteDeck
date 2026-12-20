@@ -13,9 +13,18 @@ public enum NumberKeyRules {
     private static let keyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 
     /// 押された数字キーが指す位置（0 始まり）。数字キーでなければ nil。
-    /// 画像編集の道具切り替え（1〜8）とパネルの直接貼り付け（⌘1〜⌘9）で共有する
+    /// パネルの直接貼り付け（⌘1〜⌘9）に使う
     public static func index(forKeyCode keyCode: UInt16) -> Int? {
         keyCodes.firstIndex(of: keyCode)
+    }
+
+    public static func toolIndex(forKeyCode keyCode: UInt16) -> Int? {
+        keyCode == 29 ? 9 : index(forKeyCode: keyCode)
+    }
+
+    public static func toolKeyLabel(forIndex index: Int) -> String? {
+        guard (0...9).contains(index) else { return nil }
+        return index == 9 ? "0" : String(index + 1)
     }
 
     /// カードに出すキー表記。割り当ての無い位置では nil。

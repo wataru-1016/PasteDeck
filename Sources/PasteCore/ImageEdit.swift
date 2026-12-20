@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// 画像編集（⌘E）で使う道具。
-/// 宣言した順がツールバーの並びであり、数字キー（1〜8）の割り当てでもある
+/// 宣言した順がツールバーの並びであり、数字キー（1〜9、0）の割り当てでもある
 public enum ImageTool: String, Equatable, CaseIterable, Sendable {
     /// 塗りつぶした矩形。見せたくない部分を隠すのに使う
     case redaction
@@ -10,6 +10,8 @@ public enum ImageTool: String, Equatable, CaseIterable, Sendable {
     case mosaic
     /// フリーハンドの線
     case pen
+    /// 半透明の線
+    case highlighter
     /// 矢印
     case arrow
     /// 枠だけの四角。中身は塗らない（塗って隠すのは `redaction`）
@@ -18,11 +20,13 @@ public enum ImageTool: String, Equatable, CaseIterable, Sendable {
     case ellipse
     /// 文字の書き込み
     case text
+    /// 連番の印
+    case stamp
     /// 切り抜き範囲の指定
     case crop
 
     /// ドラッグの通過点をすべて形に使うか。false なら始点と終点だけで形が決まる
-    public var usesAllPoints: Bool { self == .pen }
+    public var usesAllPoints: Bool { self == .pen || self == .highlighter }
 
     /// 色と寸法（線なら太さ、文字なら大きさ）を選べる道具か。
     ///
@@ -30,14 +34,16 @@ public enum ImageTool: String, Equatable, CaseIterable, Sendable {
     /// 粗さの足りないモザイクを選べてしまうと、隠したつもりで隠せていない画像ができる
     public var usesStyle: Bool {
         switch self {
-        case .pen, .arrow, .rectangle, .ellipse, .text: return true
+        case .pen, .highlighter, .arrow, .rectangle, .ellipse, .text, .stamp: return true
         case .redaction, .mosaic, .crop: return false
         }
     }
 
     /// 実際に使う色。選べない道具は不透明な黒で固定する
     public func color(selected: StrokeColor) -> StrokeColor {
-        usesStyle ? selected : .black
+        guard usesStyle else { return .black }
+        guard self == .highlighter else { return selected }
+        return StrokeColor(red: selected.red, green: selected.green, blue: selected.blue, alpha: 0.4)
     }
 }
 
@@ -117,6 +123,8 @@ public struct ImageStroke: Equatable, Sendable {
     /// 書き込む文字の大きさ（画像ピクセル）。`tool == .text` のときだけ意味を持つ。
     /// プレビューと保存で同じ値を使うため、比率ではなく確定した寸法として持つ
     public let fontSize: CGFloat
+    public let stampNumber: Int?
+    public let stampDiameter: CGFloat?
 
     /// - Parameter fontSize: 文字の大きさ（画像ピクセル）。省略すると線の太さから決まる
     public init(
@@ -125,7 +133,9 @@ public struct ImageStroke: Equatable, Sendable {
         lineWidth: CGFloat,
         color: StrokeColor = .marker,
         text: String = "",
-        fontSize: CGFloat? = nil
+        fontSize: CGFloat? = nil,
+        stampNumber: Int? = nil,
+        stampDiameter: CGFloat? = nil
     ) {
         self.tool = tool
         self.points = points
@@ -135,6 +145,8 @@ public struct ImageStroke: Equatable, Sendable {
         self.color = tool.color(selected: color)
         self.text = text
         self.fontSize = fontSize ?? ImageEditRules.fontSize(forLineWidth: lineWidth)
+        self.stampNumber = stampNumber
+        self.stampDiameter = stampDiameter
     }
 
     /// 始点と終点。矢印と、四角・丸・黒塗りなど範囲で決まる形はこの 2 点だけで決まる
@@ -167,4 +179,12 @@ public enum ImageSaveMode: String, Equatable, CaseIterable, Sendable {
 public enum ImageEdit: Equatable, Sendable {
     case stroke(ImageStroke)
     case crop(CGRect)
+}
+
+/// 画像の書き出し形式。対応状況の確認はアプリ側で行う。
+public enum ImageExportFormat: String, CaseIterable, Sendable {
+    case png, jpeg, heic, avif
+    public var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
+    public var typeIdentifier: String { self == .jpeg ? "public.jpeg" : "public." + rawValue }
+    public var label: String { rawValue.uppercased() }
 }

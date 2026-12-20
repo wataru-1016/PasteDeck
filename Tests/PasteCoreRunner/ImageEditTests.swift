@@ -41,6 +41,68 @@ private func stroke(
 func runImageEditTests(_ t: TestHarness) {
     print("ImageEditRules:")
 
+    t.run("ハイライターと連番スタンプ") { t in
+        let yellow = StrokeColor.choices[1].color
+        t.expect(ImageTool.highlighter.usesAllPoints && ImageTool.highlighter.usesStyle, "ハイライターは全点と色を使う")
+        t.expect(ImageTool.highlighter.color(selected: yellow).alpha == 0.4, "ハイライターは半透明")
+        t.expect(!ImageTool.stamp.usesAllPoints && ImageTool.stamp.usesStyle, "番号は一点と色を使う")
+        let mark = ImageStroke(tool: .stamp, points: [.zero], lineWidth: 5, stampNumber: 1)
+        let edits: [ImageEdit] = [.stroke(mark), .crop(CGRect(x: 50, y: 50, width: 20, height: 20))]
+        t.expect(ImageEditRules.nextStampNumber(in: edits) == 2, "切り抜き外の番号も数える")
+        t.expect(ImageEditRules.nextStampNumber(in: []) == 1, "取り消し後は番号が戻る")
+        t.expect(ImageEditRules.stampDiameter(lineWidth: 8) > ImageEditRules.stampDiameter(lineWidth: 4), "太さで直径が変わる")
+        t.expect(ImageEditRules.stampDiameter(lineWidth: 10, in: CGRect(x: 0, y: 0, width: 12, height: 16)) == 12, "小さな範囲では直径を収める")
+        t.expect(ImageEditRules.stampFontSize(diameter: 30, number: 1000) < ImageEditRules.stampFontSize(diameter: 30, number: 1), "桁数に合わせて縮める")
+        t.expect(ImageEditRules.stampCenter(.zero, diameter: 20, in: CGRect(x: 0, y: 0, width: 100, height: 80)) == CGPoint(x: 10, y: 10), "端の中心を内側へ寄せる")
+        t.expect(ImageEditRules.stampTextColor(for: yellow) == .black, "明るい色には黒文字")
+        t.expect(ImageEditRules.stampTextColor(for: .black) == StrokeColor(red: 1, green: 1, blue: 1), "暗い色には白文字")
+    }
+    t.run("ハイライターと番号の描画判定") { t in
+        for tool in [ImageTool.highlighter, .stamp] {
+            t.expect(ImageEditRules.isDrawable(ImageStroke(tool: tool, points: [.zero], lineWidth: 4)), "一点は描画できる")
+            t.expect(!ImageEditRules.isDrawable(ImageStroke(tool: tool, points: [], lineWidth: 4)), "点がなければ描画しない")
+        }
+    }
+    t.run("画像の書き出し形式と識別子") { t in
+        let formats: [(ImageExportFormat, String, String)] = [
+            (.png, "png", "public.png"), (.jpeg, "jpg", "public.jpeg"),
+            (.heic, "heic", "public.heic"), (.avif, "avif", "public.avif"),
+        ]
+        for (format, fileExtension, identifier) in formats {
+            t.expect(format.fileExtension == fileExtension, "拡張子")
+            t.expect(format.typeIdentifier == identifier, "形式の識別子")
+        }
+        t.expect(ImageExportFormat.allCases.count == 4, "WebP は選択肢に含まれない")
+    }
+    t.run("リサイズは縦横比を保つ") { t in
+        let size = CGSize(width: 800, height: 600)
+        t.expect(ImageEditRules.resizedSize(size, width: 400) == CGSize(width: 400, height: 300), "半分の寸法")
+        t.expect(ImageEditRules.resizedSize(size, width: nil) == size, "指定なしは元寸法")
+        t.expect(ImageEditRules.resizedSize(size, width: 1) == CGSize(width: 1, height: 1), "高さは 1 以上")
+    }
+
+    t.run("比率指定は切り抜きと取り消し後の幅に追従する") { t in
+        let target = ImageResizeTarget.percent(50)
+        let original = CGSize(width: 1000, height: 800)
+        let cropped = CGSize(width: 300, height: 200)
+        t.expect(ImageEditRules.resizedSize(original, target: target) == CGSize(width: 500, height: 400), "最初は元幅の半分")
+        t.expect(ImageEditRules.resizedSize(cropped, target: target) == CGSize(width: 150, height: 100), "切り抜き後も現在幅の半分")
+        t.expect(ImageEditRules.resizedSize(original, target: target) == CGSize(width: 500, height: 400), "取り消し後は元の比率に戻る")
+        t.expect(ImageEditRules.resizedSize(cropped, target: .percent(200)) == cropped, "100% 超は拡大しない")
+    }
+    t.run("幅指定は切り抜き寸法と画素数の範囲に収める") { t in
+        let size = CGSize(width: 300, height: 200)
+        t.expect(ImageEditRules.resizedSize(size, target: .width(500)) == size, "幅超過は切り抜き幅まで")
+        t.expect(ImageEditRules.resizedSize(size, target: .width(0)) == CGSize(width: 1, height: 1), "0 は 1 に丸める")
+        t.expect(ImageEditRules.resizedSize(size, target: .width(-10)) == CGSize(width: 1, height: 1), "負値は 1 に丸める")
+        t.expect(ImageEditRules.resizedSize(.zero, target: .width(100)) == .zero, "元寸法 0 は 0 のまま")
+        t.expect(ImageEditRules.resizedSize(CGSize(width: 3, height: 5), target: .width(2)) == CGSize(width: 2, height: 3), "高さの端数を四捨五入")
+        t.expect(ImageEditRules.resizedSize(CGSize(width: 3, height: 2), target: .percent(50)) == CGSize(width: 2, height: 1), "幅の端数を四捨五入")
+        let capped = ImageEditRules.resizedSize(CGSize(width: 10000, height: 10000), target: .width(10000))
+        t.expect(capped.width * capped.height <= CGFloat(ImageEditRules.maxEditablePixels), "画素数の上限を守る")
+        t.expect(capped.width > 1, "上限内でできるだけ大きくする")
+    }
+
     t.run("編集できるのは画像だけ") { t in
         t.expect(ImageEditRules.canEdit(kind: .image, byteSize: 100), "画像は編集できる")
         t.expect(!ImageEditRules.canEdit(kind: .text, byteSize: 100), "テキストは対象外")
@@ -504,7 +566,7 @@ func runImageEditTests(_ t: TestHarness) {
 
     t.run("道具の数は数字キーの割り当てと釣り合っている") { t in
         // 増やしたときは PanelController.tool(forKeyCode:) のキーコードも足すこと
-        t.expect(ImageTool.allCases.count == 8, "道具は 8 つ（1〜8 のキーに対応）")
+        t.expect(ImageTool.allCases.count == 10, "道具は 10 個（1〜9、0 のキーに対応）")
         t.expect(ImageTool.allCases.first == .redaction, "既定の道具が先頭にある")
     }
 

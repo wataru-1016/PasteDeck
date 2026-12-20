@@ -4,6 +4,16 @@ import PasteCore
 func runNumberKeyRulesTests(_ t: TestHarness) {
     print("NumberKeyRules:")
 
+    t.run("道具の数字キーは 0 まで使う") { t in
+        let codes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
+        for (index, code) in codes.enumerated() {
+            t.expect(NumberKeyRules.toolIndex(forKeyCode: code) == index, "キーの位置")
+            t.expect(NumberKeyRules.toolKeyLabel(forIndex: index) == (index == 9 ? "0" : String(index + 1)), "キーの表記")
+        }
+        t.expect(NumberKeyRules.toolIndex(forKeyCode: 53) == nil, "数字以外は割り当てない")
+        t.expect(NumberKeyRules.toolKeyLabel(forIndex: 10) == nil, "範囲外は表記しない")
+    }
+
     t.run("数字キーを刻印の順に読む") { t in
         t.expect(NumberKeyRules.index(forKeyCode: 18) == 0, "1 は先頭")
         t.expect(NumberKeyRules.index(forKeyCode: 19) == 1, "2")

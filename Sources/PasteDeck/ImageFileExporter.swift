@@ -11,19 +11,29 @@ enum ImageFileExporter {
     /// アイテムごとにディレクトリを掘るのは、名前を日時から作るため別のアイテムと
     /// 衝突しうるから。同じアイテムなら常に同じ場所を使うので、貼り直しても増えない
     static func write(png: Data, item: ClipboardItem) -> URL? {
+        write(data: png, item: item, fileExtension: "png", converted: false)
+    }
+
+    static func write(data: Data, item: ClipboardItem, fileExtension: String) -> URL? {
+        write(data: data, item: item, fileExtension: fileExtension, converted: true)
+    }
+
+    private static func write(data: Data, item: ClipboardItem, fileExtension: String, converted: Bool) -> URL? {
         let manager = FileManager.default
         let root = manager.temporaryDirectory
             .appendingPathComponent(PasteRules.exportDirectoryName, isDirectory: true)
         let directory = root.appendingPathComponent(item.id.uuidString, isDirectory: true)
-        let url = directory.appendingPathComponent(
-            PasteRules.imageFileName(createdAt: item.createdAt)
+        // 未保存の編集結果は通常の貼り付け用ファイルと分ける。
+        let outputDirectory = converted ? directory.appendingPathComponent("converted", isDirectory: true) : directory
+        let url = outputDirectory.appendingPathComponent(
+            PasteRules.imageFileName(createdAt: item.createdAt, fileExtension: fileExtension)
         )
 
         do {
-            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try manager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
             // 既にあっても書き直す。⌘E の上書き保存では ID も日時も変えずに中身だけが
             // 差し替わるため、前回の書き出しを使い回すと古い画像を貼ってしまう
-            try png.write(to: url, options: .atomic)
+            try data.write(to: url, options: .atomic)
         } catch {
             Log.error("画像をファイルに書き出せませんでした: \(error)")
             return nil

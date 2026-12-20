@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import ImageIO
 import PasteCore
 
 /// 描き込みとトリミングを元画像へ適用して PNG を作る。
@@ -14,16 +15,17 @@ enum ImageAnnotationRenderer {
         let pixelHeight: Int
     }
 
-    static func render(source: ImageEditSource, edits: [ImageEdit]) -> Output? {
+    static func render(source: ImageEditSource, edits: [ImageEdit], width: Int? = nil) -> Output? {
         guard let drawn = draw(ImageEditRules.strokes(in: edits), on: source.image) else {
             return nil
         }
         let cropRect = ImageEditRules.cropRect(in: edits, imageSize: source.size)
         let cropped = crop(drawn, to: cropRect)
-        guard let png = pngData(from: cropped, logicalScale: source.logicalScale) else {
+        let size = ImageEditRules.resizedSize(CGSize(width: cropped.width, height: cropped.height), width: width)
+        guard let image = resize(cropped, to: size), let png = encode(image, format: .png, logicalScale: source.logicalScale) else {
             return nil
         }
-        return Output(png: png, pixelWidth: cropped.width, pixelHeight: cropped.height)
+        return Output(png: png, pixelWidth: image.width, pixelHeight: image.height)
     }
 
     // MARK: - 描画
@@ -70,6 +72,28 @@ enum ImageAnnotationRenderer {
         switch stroke.tool {
         case .pen:
             drawPen(stroke, in: context)
+        case .highlighter:
+            context.saveGState()
+            context.setBlendMode(.multiply)
+            context.setLineCap(.butt)
+            context.setLineWidth(stroke.lineWidth * 3.5)
+            drawPen(stroke, in: context)
+            context.restoreGState()
+        case .stamp:
+            guard let center = stroke.points.first, let number = stroke.stampNumber else { return }
+            let diameter = stroke.stampDiameter ?? ImageEditRules.stampDiameter(lineWidth: stroke.lineWidth)
+            context.fillEllipse(in: CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter))
+            let attributes = ImageTextStyle.coreTextAttributes(size: ImageEditRules.stampFontSize(diameter: diameter, number: number), color: ImageEditRules.stampTextColor(for: stroke.color))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: attributes))
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+            context.saveGState()
+            context.translateBy(x: center.x - width / 2, y: center.y + (ascent - descent) / 2)
+            context.scaleBy(x: 1, y: -1)
+            context.textPosition = .zero
+            CTLineDraw(line, context)
+            context.restoreGState()
 
         case .redaction:
             guard let rect = stroke.rect else { return }
@@ -119,12 +143,13 @@ enum ImageAnnotationRenderer {
         guard let first = stroke.points.first else { return }
         guard stroke.points.count > 1 else {
             // 点を打っただけでは線にならないので、線幅と同じ直径の丸を置く
-            let radius = stroke.lineWidth / 2
+            let width = stroke.lineWidth * (stroke.tool == .highlighter ? 3.5 : 1)
+            let radius = width / 2
             context.fillEllipse(in: CGRect(
                 x: first.x - radius,
                 y: first.y - radius,
-                width: stroke.lineWidth,
-                height: stroke.lineWidth
+                width: width,
+                height: width
             ))
             return
         }
@@ -186,15 +211,30 @@ enum ImageAnnotationRenderer {
         return image.cropping(to: pixelRect) ?? image
     }
 
-    /// `NSBitmapImageRep` の size をポイントへ戻して PNG 化する。
-    /// 省くと解像度の情報が落ち、Retina のスクリーンショットが貼り付け先で 2 倍の大きさになる
-    private static func pngData(from image: CGImage, logicalScale: CGFloat) -> Data? {
-        let rep = NSBitmapImageRep(cgImage: image)
-        let scale = logicalScale > 0 ? logicalScale : 1
-        rep.size = NSSize(
-            width: CGFloat(image.width) / scale,
-            height: CGFloat(image.height) / scale
-        )
-        return rep.representation(using: .png, properties: [:])
+    private static func resize(_ image: CGImage, to size: CGSize) -> CGImage? {
+        guard Int(size.width) != image.width || Int(size.height) != image.height else { return image }
+        guard let context = ImageBitmap.context(width: Int(size.width), height: Int(size.height)) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        return context.makeImage()
+    }
+
+    static func encode(_ image: CGImage, format: ImageExportFormat, logicalScale: CGFloat) -> Data? {
+        var outputImage = image
+        if format == .jpeg {
+            guard let context = ImageBitmap.context(width: image.width, height: image.height) else { return nil }
+            context.setFillColor(NSColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            guard let flattened = context.makeImage() else { return nil }
+            outputImage = flattened
+        }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, format.typeIdentifier as CFString, 1, nil) else { return nil }
+        let dpi = 72 * (logicalScale > 0 ? logicalScale : 1)
+        let properties: [CFString: Any] = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi, kCGImageDestinationLossyCompressionQuality: 0.85]
+        CGImageDestinationAddImage(destination, outputImage, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
     }
 }
