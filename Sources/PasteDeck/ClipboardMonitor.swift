@@ -12,7 +12,9 @@ final class ClipboardMonitor {
     private var ignoredChangeCount: Int?
     private var excludedBundleIDs: Set<String> = []
 
-    var isPaused = false
+    var isFinderImageImportEnabled = ScreenshotPreferences.finderImageImportEnabled
+    var onPauseChanged: ((Bool) -> Void)?
+    var isPaused = false { didSet { onPauseChanged?(oldValue) } }
 
     init(store: HistoryStore) {
         self.store = store
@@ -91,6 +93,23 @@ final class ClipboardMonitor {
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL])?.map(\.absoluteString) ?? []
+
+        // メインスレッドで直列に処理し、取り込み順と一時停止・除外判定を保つ。
+        if isFinderImageImportEnabled,
+           let url = CaptureRules.singleImageFile(fileURLs.compactMap(URL.init(string:)).map {
+               ($0 as NSURL).filePathURL ?? $0
+           }),
+           let image = ImageNormalizer.normalize(url),
+           image.data.count + url.absoluteString.utf8.count <= CaptureRules.maxItemBytes {
+            store.ingest(CapturedContent(
+                flavors: [CaptureRules.pngType: image.data, "public.file-url": Data(url.absoluteString.utf8)],
+                sourceAppName: frontApp?.localizedName,
+                sourceAppBundleID: frontApp?.bundleIdentifier,
+                imageSizeLabel: image.label,
+                searchHint: url.lastPathComponent
+            ))
+            return
+        }
 
         guard !flavors.isEmpty || !fileURLs.isEmpty else { return }
 

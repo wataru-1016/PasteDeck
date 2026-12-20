@@ -3,6 +3,15 @@ import PasteCore
 
 func runCaptureRulesTests(_ t: TestHarness) {
     print("CaptureRules:")
+    t.run("単一画像ファイルだけを画像化候補にする") { t in
+        let image = URL(fileURLWithPath: "/tmp/photo.JPEG")
+        let other = URL(fileURLWithPath: "/tmp/file.pdf")
+        t.expect(CaptureRules.singleImageFile([image]) == image, "画像を受け入れる")
+        t.expect(CaptureRules.singleImageFile([image, image]) == nil, "複数は対象外")
+        t.expect(CaptureRules.singleImageFile([other]) == nil, "PDF は対象外")
+        t.expect(CaptureRules.singleImageFile([]) == nil, "空は対象外")
+        t.expect(!CaptureRules.isImageFile(URL(string: "https://example.com/a.png")!), "ファイル URL のみ")
+    }
 
     t.run("秘匿マーカー付きのコピーはスキップされる") { t in
         t.expect(

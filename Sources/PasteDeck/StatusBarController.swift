@@ -24,6 +24,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let store: HistoryStore
     private let monitor: ClipboardMonitor
+    private let screenshotWatcher: ScreenshotWatcher
+    private let screenshotItem = NSMenuItem(title: "スクリーンショットを自動取り込み", action: #selector(toggleScreenshot), keyEquivalent: "")
+    private let finderImageItem = NSMenuItem(title: "Finder の画像コピーを画像として取り込み", action: #selector(toggleFinderImage), keyEquivalent: "")
+    private let screenshotReason = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let folderSettingsItem = NSMenuItem(title: "ファイルとフォルダの設定を開く…", action: #selector(openFolderSettings), keyEquivalent: "")
     private let panelController: PanelController
     private let shortcutSettings: ShortcutSettingsController
     private let excludedAppsSettings: ExcludedAppsSettingsController
@@ -90,6 +95,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     init(
         store: HistoryStore,
         monitor: ClipboardMonitor,
+        screenshotWatcher: ScreenshotWatcher,
         panelController: PanelController,
         shortcutSettings: ShortcutSettingsController,
         excludedAppsSettings: ExcludedAppsSettingsController,
@@ -100,6 +106,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         self.store = store
         self.monitor = monitor
+        self.screenshotWatcher = screenshotWatcher
         self.panelController = panelController
         self.shortcutSettings = shortcutSettings
         self.excludedAppsSettings = excludedAppsSettings
@@ -206,6 +213,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let settingsMenu = NSMenu()
         settingsMenu.autoenablesItems = false
         settingsMenu.addItem(buildRetentionMenuItem())
+        for item in [screenshotItem, finderImageItem, folderSettingsItem] {
+            item.target = self
+            settingsMenu.addItem(item)
+        }
+        screenshotReason.isEnabled = false
+        settingsMenu.addItem(screenshotReason)
 
         excludedAppsItem.target = self
         settingsMenu.addItem(excludedAppsItem)
@@ -329,6 +342,19 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        screenshotWatcher.refresh()
+        screenshotItem.state = ScreenshotPreferences.screenshotCaptureEnabled ? .on : .off
+        finderImageItem.state = ScreenshotPreferences.finderImageImportEnabled ? .on : .off
+        folderSettingsItem.isEnabled = false
+        switch screenshotWatcher.state {
+        case .disabled, .watching: screenshotReason.title = ""
+        case .targetIsNotFile(let target): screenshotReason.title = "保存先がファイルではありません（\(target)）"
+        case .folderMissing(let url): screenshotReason.title = "保存先が見つかりません: \(url.path)"
+        case .permissionDenied(let url):
+            screenshotReason.title = "アクセスが許可されていません: \(url.path)"
+            folderSettingsItem.isEnabled = true
+        }
+        screenshotReason.isHidden = screenshotReason.title.isEmpty
         updateShortcutLabels()
         updateOCRItems()
         temporaryModeItem.state = store.isTemporaryMode ? .on : .off
@@ -444,6 +470,22 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func showPanel() {
         panelController.toggle()
+    }
+
+    @objc private func toggleScreenshot() {
+        ScreenshotPreferences.screenshotCaptureEnabled.toggle()
+        screenshotWatcher.refresh()
+    }
+
+    @objc private func toggleFinderImage() {
+        ScreenshotPreferences.finderImageImportEnabled.toggle()
+        monitor.isFinderImageImportEnabled = ScreenshotPreferences.finderImageImportEnabled
+    }
+
+    @objc private func openFolderSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func togglePause() {

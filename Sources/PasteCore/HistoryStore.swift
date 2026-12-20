@@ -115,11 +115,13 @@ public final class HistoryStore: ObservableObject {
             return
         }
 
+        let preview = Self.preview(for: kind, text: plainText, content: content)
         let item = ClipboardItem(
             id: UUID(),
             kind: kind,
-            preview: Self.preview(for: kind, text: plainText, content: content),
-            searchText: Self.searchText(for: kind, text: plainText),
+            preview: preview,
+            searchText: Self.searchText(for: kind, text: plainText, hint: content.searchHint,
+                                        preview: preview),
             charCount: plainText?.count,
             fileURLs: content.fileURLs.isEmpty ? nil : content.fileURLs,
             sourceAppName: content.sourceAppName,
@@ -399,7 +401,9 @@ public final class HistoryStore: ObservableObject {
             id: existing.id,
             kind: existing.kind,
             preview: existing.preview,
-            searchText: existing.searchText,
+            searchText: existing.kind == .image && content.searchHint != nil
+                ? Self.searchText(for: .image, text: nil, hint: content.searchHint, preview: existing.preview)
+                : existing.searchText,
             ocrText: existing.ocrText,
             charCount: existing.charCount,
             fileURLs: existing.fileURLs,
@@ -412,13 +416,14 @@ public final class HistoryStore: ObservableObject {
         )
     }
 
-    /// 検索用に持っておく本文。画像とファイルは preview（サイズ表記・ファイル名）で
-    /// 全部言い尽くしているため、余分に持つものが無い
-    private static func searchText(for kind: ItemKind, text: String?) -> String? {
+    /// 画像はファイル名を追加するときもプレビューを検索対象に残す。
+    private static func searchText(for kind: ItemKind, text: String?, hint: String?, preview: String) -> String? {
         switch kind {
         case .text, .link:
             return CaptureRules.searchText(text ?? "")
-        case .image, .fileList:
+        case .image:
+            return hint.map { preview + "\n" + String($0.prefix(CaptureRules.searchTextMaxLength)) }
+        case .fileList:
             return nil
         }
     }
