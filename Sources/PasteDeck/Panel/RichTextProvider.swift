@@ -43,7 +43,7 @@ final class RichTextProvider {
 
     func richText(
         for item: ClipboardItem,
-        persistence: Persistence,
+        flavorReader: FlavorReader,
         completion: @escaping (AttributedString?) -> Void
     ) {
         let key = item.id.uuidString as NSString
@@ -53,7 +53,7 @@ final class RichTextProvider {
         }
 
         decodeQueue.async { [weak self] in
-            let data = persistence.loadFlavors(id: item.id)?[Self.rtfType]
+            let data = flavorReader.loadFlavors(id: item.id)?[Self.rtfType]
             let richText = data.flatMap { Self.attributedString(fromRTF: $0) }
             DispatchQueue.main.async {
                 self?.cache.setObject(Box(richText), forKey: key)

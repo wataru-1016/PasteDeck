@@ -10,6 +10,8 @@ final class PanelViewModel: ObservableObject {
     @Published var selectedKind: ItemKind?
     @Published private(set) var visible: [ClipboardItem] = []
     @Published var selectedID: UUID?
+    /// 一時履歴モード中か
+    @Published private(set) var isTemporaryMode = false
     /// クイックプレビュー表示中か
     @Published private(set) var isPreviewing = false
     /// インクリメントすると検索フィールドへフォーカスが移る
@@ -78,6 +80,8 @@ final class PanelViewModel: ObservableObject {
     var onDragEnded: ((_ didDrop: Bool) -> Void)?
     /// 画像カードの ⌘R。AppDelegate が OCRController へ繋ぐ
     var onRecognizeText: ((ClipboardItem) -> Void)?
+    /// 一時履歴モードの切替。AppDelegate が監視同期やアイコン更新とまとめて処理する
+    var onToggleTemporaryMode: (() -> Void)?
 
     /// 進行中のドラッグ。AppKit 側は始めたセッションを保持しないため、終わるまでここで持つ。
     /// 入っている間は次のドラッグを始めない
@@ -90,6 +94,19 @@ final class PanelViewModel: ObservableObject {
 
     init(store: HistoryStore) {
         self.store = store
+        self.isTemporaryMode = store.isTemporaryMode
+
+        store.$isTemporaryMode
+            .dropFirst()
+            .sink { [weak self] enabled in
+                guard let self else { return }
+                // モード切替時に編集画面やプレビューが開いたままだと、
+                // 切替前の履歴内容が画面に残ってしまうため即座に閉じる
+                if self.isEditing { self.endEditing() }
+                if self.isPreviewing { self.endPreview() }
+                self.isTemporaryMode = enabled
+            }
+            .store(in: &cancellables)
 
         Publishers.CombineLatest4(store.$items, $query, $pinnedOnly, $selectedKind)
             .map { items, query, pinnedOnly, selectedKind in
@@ -121,6 +138,12 @@ final class PanelViewModel: ObservableObject {
         selectedKind = nil
         selectedID = visible.first?.id
         focusToken += 1
+    }
+
+    // MARK: - 一時履歴モード
+
+    func toggleTemporaryMode() {
+        onToggleTemporaryMode?()
     }
 
     // MARK: - 種別フィルター
@@ -313,9 +336,9 @@ final class PanelViewModel: ObservableObject {
         notifyHeightModeIfNeeded()
 
         // 数 MB の PNG を展開する間パネルが固まらないよう、読み込みだけ別スレッドで行う
-        let persistence = store.persistence
+        let flavorReader = store.flavorReader
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let source = persistence.loadFlavors(id: item.id)
+            let source = flavorReader.loadFlavors(id: item.id)
                 .flatMap { ImageEditLoader.load(flavors: $0) }
             DispatchQueue.main.async {
                 // 読み込んでいる間に esc で閉じられていたら結果を捨てる

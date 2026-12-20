@@ -430,12 +430,12 @@ struct QuickPreviewOverlay: View {
         fileExistence = [:]
 
         let targetItem = item
-        let persistence = viewModel.store.persistence
+        let flavorReader = viewModel.store.flavorReader
 
         switch targetItem.kind {
         case .text, .link:
             DispatchQueue.global(qos: .userInitiated).async {
-                let flavors = persistence.loadFlavors(id: targetItem.id) ?? [:]
+                let flavors = flavorReader.loadFlavors(id: targetItem.id) ?? [:]
                 let rawText = flavors[CaptureRules.plainTextType]
                     .flatMap { String(data: $0, encoding: .utf8) }
                     ?? targetItem.preview
@@ -452,7 +452,7 @@ struct QuickPreviewOverlay: View {
 
         case .image:
             DispatchQueue.global(qos: .userInitiated).async {
-                let flavors = persistence.loadFlavors(id: targetItem.id)
+                let flavors = flavorReader.loadFlavors(id: targetItem.id)
                 let data = flavors?[CaptureRules.pngType] ?? flavors?["public.tiff"]
                 let image = data.flatMap {
                     ImageDownsampler.image(from: $0, maxPixelSize: Self.maxImagePixelSize)

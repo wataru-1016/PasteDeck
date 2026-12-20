@@ -168,7 +168,7 @@ struct ItemCardView: View {
     private var bodyContent: some View {
         switch item.kind {
         case .text:
-            TextBodyView(item: item, persistence: viewModel.store.persistence)
+            TextBodyView(item: item, flavorReader: viewModel.store.flavorReader)
 
         case .link:
             VStack(alignment: .leading, spacing: 6) {
@@ -189,7 +189,7 @@ struct ItemCardView: View {
             .padding(12)
 
         case .image:
-            ImageThumbnailView(item: item, persistence: viewModel.store.persistence)
+            ImageThumbnailView(item: item, flavorReader: viewModel.store.flavorReader)
 
         case .fileList:
             FileListBodyView(item: item)
@@ -231,7 +231,7 @@ struct ItemCardView: View {
 /// コピー元の色・太さ・サイズ・フォントを反映する。無ければプレーン表示のまま
 private struct TextBodyView: View {
     let item: ClipboardItem
-    let persistence: Persistence
+    let flavorReader: FlavorReader
 
     @State private var richText: AttributedString?
 
@@ -247,7 +247,7 @@ private struct TextBodyView: View {
     }
 
     private func loadRichText() {
-        RichTextProvider.shared.richText(for: item, persistence: persistence) { result in
+        RichTextProvider.shared.richText(for: item, flavorReader: flavorReader) { result in
             richText = result
         }
     }
@@ -363,7 +363,7 @@ private struct FileThumbnailView: View {
 /// 画像アイテムのサムネイル表示
 private struct ImageThumbnailView: View {
     let item: ClipboardItem
-    let persistence: Persistence
+    let flavorReader: FlavorReader
 
     @State private var thumbnail: NSImage?
 
@@ -391,7 +391,7 @@ private struct ImageThumbnailView: View {
     }
 
     private func loadThumbnail() {
-        ThumbnailProvider.shared.thumbnail(for: item, persistence: persistence) { image in
+        ThumbnailProvider.shared.thumbnail(for: item, flavorReader: flavorReader) { image in
             thumbnail = image
         }
     }

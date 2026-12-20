@@ -33,6 +33,19 @@ enum ImageFileExporter {
         return url
     }
 
+    /// 指定したアイテムの一時書き出しディレクトリを削除する。
+    /// 一時履歴モード終了時やアプリ終了時に、書き出し済みの画像ファイルを残さないために使う
+    static func remove(ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory
+            .appendingPathComponent(PasteRules.exportDirectoryName, isDirectory: true)
+        for id in ids {
+            let directory = root.appendingPathComponent(id.uuidString, isDirectory: true)
+            try? manager.removeItem(at: directory)
+        }
+    }
+
     /// 古い書き出しを片付ける。
     /// 溜め続けると一時領域を圧迫するが、貼った直後のものを消すと貼り先が読む前に消える
     private static func sweepExpired(in root: URL, keeping name: String, now: Date = Date()) {

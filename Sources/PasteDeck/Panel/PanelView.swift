@@ -9,6 +9,9 @@ struct PanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+            if viewModel.isTemporaryMode {
+                temporaryModeBanner
+            }
             content
             bottomHintBar
         }
@@ -16,7 +19,12 @@ struct PanelView: View {
         .background(panelBackground)
         .overlay(editorOverlay)
         .clipShape(panelShape)
-        .overlay(panelShape.stroke(.white.opacity(0.14), lineWidth: 1))
+        .overlay(
+            panelShape.stroke(
+                viewModel.isTemporaryMode ? Color.purple.opacity(0.55) : .white.opacity(0.14),
+                lineWidth: viewModel.isTemporaryMode ? 1.5 : 1
+            )
+        )
         .onChange(of: viewModel.focusToken) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 searchFocused = true
@@ -82,6 +90,8 @@ struct PanelView: View {
                 KeycapView(key: "⇧⌘P")
             }
 
+            temporaryModeChip
+
             Spacer(minLength: 8)
 
             Text("\(viewModel.visible.count) 件")
@@ -93,6 +103,54 @@ struct PanelView: View {
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 8)
+    }
+
+    private var temporaryModeChip: some View {
+        Button {
+            viewModel.toggleTemporaryMode()
+        } label: {
+            if viewModel.isTemporaryMode {
+                Label("一時履歴", systemImage: "eye.slash.fill")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.purple))
+                    .foregroundStyle(Color.white)
+            } else {
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 11, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(viewModel.isTemporaryMode ? "一時履歴モードを終了して通常履歴に戻す" : "一時履歴モードを開始（通常履歴を隠してメモリ上だけに残す）")
+    }
+
+    private var temporaryModeBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye.slash.fill")
+                .font(.system(size: 10, weight: .semibold))
+            Text("一時履歴モード中 — 普段の履歴は隠されています（終了時に一時履歴を破棄）")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("通常履歴に戻す") {
+                viewModel.toggleTemporaryMode()
+            }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.white.opacity(0.18)))
+        }
+        .foregroundStyle(Color.purple)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 4)
+        .background(Color.purple.opacity(0.14))
     }
 
     private var bottomHintBar: some View {
@@ -221,11 +279,16 @@ struct PanelView: View {
         let message = PreviewRules.emptyStateMessage(
             query: viewModel.query,
             pinnedOnly: viewModel.pinnedOnly,
-            kind: viewModel.selectedKind
+            kind: viewModel.selectedKind,
+            isTemporaryMode: viewModel.isTemporaryMode
         )
         let hasActiveFilter = viewModel.pinnedOnly || viewModel.selectedKind != nil || !viewModel.query.isEmpty
+        let iconName: String = {
+            if !viewModel.query.isEmpty { return "magnifyingglass" }
+            return viewModel.isTemporaryMode ? "eye.slash" : "clipboard"
+        }()
         return VStack(spacing: 10) {
-            Image(systemName: viewModel.query.isEmpty ? "clipboard" : "magnifyingglass")
+            Image(systemName: iconName)
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.quaternary)
             Text(message.title)

@@ -15,6 +15,7 @@ func runHotkeyActionTests(_ t: TestHarness) {
     t.run("押されたキーの carbonID から action を逆引きできる") { t in
         t.expect(HotkeyAction.action(forCarbonID: 1) == .panel, "1 は履歴パネル")
         t.expect(HotkeyAction.action(forCarbonID: 2) == .ocr, "2 は画面読み取り")
+        t.expect(HotkeyAction.action(forCarbonID: 3) == .temporaryMode, "3 は一時履歴モード")
     }
 
     t.run("知らない carbonID は nil にする") { t in
@@ -28,6 +29,7 @@ func runHotkeyActionTests(_ t: TestHarness) {
         t.expect(HotkeyAction.panel.defaultShortcut == .default, "履歴パネルは ⇧⌘V")
         t.expect(HotkeyAction.panel.defaultShortcut.displayString == "⇧⌘V", "⇧⌘V の表示")
         t.expect(HotkeyAction.ocr.defaultShortcut.displayString == "⇧⌘7", "⇧⌘7 の表示")
+        t.expect(HotkeyAction.temporaryMode.defaultShortcut.displayString == "⌥⇧⌘P", "⌥⇧⌘P の表示")
     }
 
     t.run("既定のキーはグローバルホットキーとして登録できる") { t in
@@ -51,6 +53,7 @@ func runHotkeyActionTests(_ t: TestHarness) {
         // UserDefaults のキーを "hotkey.<rawValue>.keyCode" で作るため
         t.expect(HotkeyAction.panel.rawValue == "panel", "panel")
         t.expect(HotkeyAction.ocr.rawValue == "ocr", "ocr")
+        t.expect(HotkeyAction.temporaryMode.rawValue == "temporaryMode", "temporaryMode")
     }
 
     t.run("表示名は設定画面の行見出しと重複エラーの文面に使う") { t in
@@ -59,5 +62,6 @@ func runHotkeyActionTests(_ t: TestHarness) {
         }
         t.expect(HotkeyAction.panel.displayName == "履歴パネル", "履歴パネル")
         t.expect(HotkeyAction.ocr.displayName == "画面読み取り", "画面読み取り")
+        t.expect(HotkeyAction.temporaryMode.displayName == "一時履歴モード", "一時履歴モード")
     }
 }

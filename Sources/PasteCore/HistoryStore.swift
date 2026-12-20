@@ -5,18 +5,69 @@ import Foundation
 /// UI からは ObservableObject として購読する。メインスレッドからの利用を前提とする。
 public final class HistoryStore: ObservableObject {
     @Published public private(set) var items: [ClipboardItem] = []
+    @Published public private(set) var isTemporaryMode = false
 
-    /// 値型のため読み取り用途なら他スレッドへ渡しても安全。
-    /// バックグラウンドでの flavor 読み込みは HistoryStore を経由せずこちらを直接使う
-    public let persistence: Persistence
+    private let persistenceBox: PersistenceBox
+    /// 現在の永続化ストア（暗号化 ON/OFF 切替で差し替わる）
+    public var persistence: Persistence { persistenceBox.current }
     public private(set) var policy: RetentionPolicy
 
+    /// 一時履歴モード中に退避しておく通常履歴
+    private var savedItems: [ClipboardItem] = []
+    /// 一時履歴モード中だけ使うメモリ内の実データストア
+    private var temporaryFlavors: MemoryFlavorStore?
+
+    /// バックグラウンドでの flavor 読み込みに使うスレッドセーフなリーダー。
+    /// 一時履歴モード中はメモリ内ストア、通常モードでは現在の `Persistence` を参照する
+    public var flavorReader: FlavorReader {
+        if isTemporaryMode, let temporaryFlavors {
+            return FlavorReader { id in temporaryFlavors.load(id: id) }
+        }
+        let box = persistenceBox
+        return FlavorReader { id in box.current.loadFlavors(id: id) }
+    }
+
     public init(persistence: Persistence, policy: RetentionPolicy = .default) {
-        self.persistence = persistence
+        self.persistenceBox = PersistenceBox(persistence)
         self.policy = policy
+        // 復号不能時は既存ファイルを保護するため、退避も孤児削除も行わずに空で起動する
+        guard persistence.canReadIndex() else {
+            self.items = []
+            return
+        }
         self.items = persistence.loadIndex()
         applyRetention()
         persistence.pruneFlavors(keeping: Set(items.map(\.id)))
+    }
+
+    /// 暗号化 ON/OFF の切替後に `Persistence` を差し替える
+    public func updatePersistence(_ newPersistence: Persistence) {
+        persistenceBox.update(newPersistence)
+    }
+
+    // MARK: - 一時履歴モード
+
+    /// 通常履歴を隠し、メモリ上だけの使い捨て履歴空間へ切り替える
+    public func beginTemporaryMode() {
+        guard !isTemporaryMode else { return }
+        savedItems = items
+        temporaryFlavors = MemoryFlavorStore()
+        isTemporaryMode = true
+        items = []
+    }
+
+    /// 一時履歴をすべて破棄して通常履歴を復元する。戻り値は破棄されたアイテム ID 一覧
+    @discardableResult
+    public func endTemporaryMode() -> [UUID] {
+        guard isTemporaryMode else { return [] }
+        let discarded = items.map(\.id)
+        temporaryFlavors?.removeAll()
+        temporaryFlavors = nil
+        isTemporaryMode = false
+        items = savedItems
+        savedItems = []
+        applyRetention()
+        return discarded
     }
 
     // MARK: - 保持ポリシー
@@ -81,7 +132,7 @@ public final class HistoryStore: ObservableObject {
 
         if !content.flavors.isEmpty {
             do {
-                try persistence.saveFlavors(content.flavors, id: item.id)
+                try saveFlavors(content.flavors, id: item.id)
             } catch {
                 Log.error("データの保存に失敗しました: \(error)")
                 return
@@ -97,7 +148,7 @@ public final class HistoryStore: ObservableObject {
     // MARK: - 操作
 
     public func flavors(for id: UUID) -> [String: Data]? {
-        persistence.loadFlavors(id: id)
+        loadFlavors(id: id)
     }
 
     public func togglePin(_ id: UUID) {
@@ -110,7 +161,7 @@ public final class HistoryStore: ObservableObject {
 
     public func delete(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        persistence.deleteFlavors(id: id)
+        deleteFlavors(id: id)
         var updated = items
         updated.remove(at: index)
         items = updated
@@ -131,7 +182,7 @@ public final class HistoryStore: ObservableObject {
 
     public func clearUnpinned() {
         for item in items where !item.isPinned {
-            persistence.deleteFlavors(id: item.id)
+            deleteFlavors(id: item.id)
         }
         items = items.filter(\.isPinned)
         persistIndex()
@@ -162,7 +213,7 @@ public final class HistoryStore: ObservableObject {
 
         let flavors = TextEditRules.flavors(forEditedText: text)
         do {
-            try persistence.saveFlavors(flavors, id: id)
+            try saveFlavors(flavors, id: id)
         } catch {
             Log.error("編集内容の保存に失敗しました: \(error)")
             return
@@ -209,7 +260,7 @@ public final class HistoryStore: ObservableObject {
 
         let flavors = ImageEditRules.flavors(forEditedPNG: png)
         do {
-            try persistence.saveFlavors(flavors, id: id)
+            try saveFlavors(flavors, id: id)
         } catch {
             Log.error("編集した画像の保存に失敗しました: \(error)")
             return
@@ -272,7 +323,31 @@ public final class HistoryStore: ObservableObject {
 
     // MARK: - 内部処理
 
+    private func saveFlavors(_ flavors: [String: Data], id: UUID) throws {
+        if isTemporaryMode, let temporaryFlavors {
+            temporaryFlavors.save(flavors, id: id)
+            return
+        }
+        try persistence.saveFlavors(flavors, id: id)
+    }
+
+    private func loadFlavors(id: UUID) -> [String: Data]? {
+        if isTemporaryMode, let temporaryFlavors {
+            return temporaryFlavors.load(id: id)
+        }
+        return persistence.loadFlavors(id: id)
+    }
+
+    private func deleteFlavors(id: UUID) {
+        if isTemporaryMode, let temporaryFlavors {
+            temporaryFlavors.delete(id: id)
+            return
+        }
+        persistence.deleteFlavors(id: id)
+    }
+
     private func persistIndex() {
+        guard !isTemporaryMode else { return }
         do {
             try persistence.saveIndex(items)
         } catch {
@@ -288,14 +363,14 @@ public final class HistoryStore: ObservableObject {
         if let maxAge = policy.maxAge {
             let cutoff = now.addingTimeInterval(-maxAge)
             for item in result where !item.isPinned && item.createdAt < cutoff {
-                persistence.deleteFlavors(id: item.id)
+                deleteFlavors(id: item.id)
             }
             result = result.filter { $0.isPinned || $0.createdAt >= cutoff }
         }
 
         if let maxItems = policy.maxItems {
             while result.count > maxItems, let index = result.lastIndex(where: { !$0.isPinned }) {
-                persistence.deleteFlavors(id: result[index].id)
+                deleteFlavors(id: result[index].id)
                 result.remove(at: index)
             }
         }

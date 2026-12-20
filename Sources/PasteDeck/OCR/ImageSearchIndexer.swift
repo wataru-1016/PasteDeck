@@ -69,14 +69,14 @@ final class ImageSearchIndexer {
         guard !isProcessing else { return }
         isProcessing = true
 
-        // Persistence は値型のためバックグラウンドスレッドへ安全に渡せる
-        let persistence = store.persistence
+        // flavorReader は Sendable のためバックグラウンドスレッドへ安全に渡せる
+        let flavorReader = store.flavorReader
         let id = item.id
         let hash = item.contentHash
         let key = Self.key(for: item)
 
         workQueue.async { [weak self] in
-            let flavors = persistence.loadFlavors(id: id)
+            let flavors = flavorReader.loadFlavors(id: id)
             let data = flavors.flatMap { flavors in
                 CaptureRules.imageTypes.compactMap { flavors[$0] }.first
             }

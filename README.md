@@ -32,6 +32,9 @@
 | E | 下部バー。操作に使えるキーのヒントが並びます |
 
 - 履歴はすべて **Mac の中だけ** に保存されます（`~/Library/Application Support/PasteDeck/`）。クラウド同期や外部送信は一切ありません
+- 履歴ファイル（`items.json` と `flavors/*.plist`）は **AES-256-GCM で暗号化**して保存されます（鍵は macOS キーチェーンに保管）。他のアプリやスクリプトから平文で読まれません。メニューの「履歴設定」>「履歴を暗号化（AES-256）」から ON / OFF を切り替えられます（既定 ON、切替時は既存ファイルを一括変換します）
+- **一時履歴モード**（**⌥⇧⌘P**、メニュー、またはパネル上部の目アイコン）で、普段の履歴を隠してメモリ上だけの使い捨て履歴空間へ切り替えられます。画面共有中の誤爆を防げ、モード終了時やアプリ終了時に一時履歴と一時書き出し画像はすべて破棄されます
+- メニューの「履歴設定」>「除外アプリの設定…」で、**特定のアプリからのコピーを自動除外**できます。起動中のアプリ一覧または `.app` ファイルの選択で登録できます（パスワードマネージャー等の秘匿コピーは登録なしでも自動除外されます）
 - **テキスト / リッチテキスト / HTML / リンク / 画像 / ファイル** に対応。書式付きでコピーしたものは書式ごと貼り付けられます（⇧Enter でプレーンテキストにもできます）
 - **画像は ⇧Enter でファイルとして貼り付け**られます。Finder に貼ると PNG ファイルが作られ、メールやチャットには添付ファイルとして渡せます。通常の Enter は今までどおり画像データのまま貼るので、チャット欄にはそのまま画像が入ります。このショートカットがあるのは、Finder がクリップボードの画像データを受け取れず（ファイルしか受け付けません）、⌘V ではファイルを作れないためです
 - パネルを開いてそのまま文字を打てば **インクリメンタル検索**。コピー元のアプリ名でも絞り込めます
@@ -106,15 +109,15 @@
 |------|----------|
 | 言語 / ビルド | Swift 6（言語モード v5）+ Swift Package Manager。外部依存ゼロ |
 | UI | SwiftUI（履歴パネル・カード）+ AppKit（`NSPanel` / メニューバー常駐） |
-| クリップボード監視 | `NSPasteboard` の `changeCount` を 0.25 秒間隔でポーリング（macOS に変更通知 API がないため） |
-| グローバルホットキー | Carbon `RegisterEventHotKey`（初期値 ⇧⌘V / ⇧⌘7・どちらも変更可）。押されたキーは `EventHotKeyID` から逆引きして振り分ける |
+| クリップボード監視 | `NSPasteboard` の `changeCount` を 0.25 秒間隔でポーリング（macOS に変更通知 API がないため）。除外アプリは前面アプリの Bundle ID で判定 |
+| グローバルホットキー | Carbon `RegisterEventHotKey`（初期値 ⇧⌘V / ⇧⌘7 / ⌥⇧⌘P・いずれも変更可）。押されたキーは `EventHotKeyID` から逆引きして振り分ける |
 | 画面の範囲選択 | macOS 標準の `screencapture -i -x` を子プロセスで起動（要画面収録の許可）。読み込みは ImageIO で、Retina の解像度を保つ |
 | 文字認識 | Vision の `RecognizeDocumentsRequest`（macOS 26 以降・表と文書構造を認識）と `VNRecognizeTextRequest`（macOS 14 以降・行単位）。段落の推定と行の連結は `PasteCore` の純粋関数に集約 |
 | AI 校正 | FoundationModels（Apple Intelligence のオンデバイスモデル）。25 秒で打ち切り、長さが大きく変わった応答は採用しない |
 | 自動貼り付け | `CGEvent` で ⌘V キーストロークを前面アプリへ送出（要アクセシビリティ権限） |
 | ドラッグ書き出し | AppKit の `NSDraggingSession`（`NSItemProvider` は 1 件しか運べず、複数ファイルの履歴を取りこぼすため） |
 | パネル表示 | フォーカスを奪わない `.nonactivatingPanel` な borderless `NSPanel` + `NSHostingView` |
-| 永続化 | JSON インデックス + バイナリ plist（UTI → Data 辞書）のファイル保存 |
+| 永続化 | JSON インデックス + バイナリ plist（UTI → Data 辞書）のファイル保存。既定で CryptoKit の AES-256-GCM で暗号化し、鍵は macOS キーチェーン（`Security`）で管理 |
 | サムネイル | `QuickLookThumbnailing`（ファイル）/ `NSImage`（画像）+ `NSCache` |
 | 画像編集 | SwiftUI `Canvas`（描いている最中のプレビュー）+ `CGContext` / Core Text（保存時にフル解像度へ適用）。モザイクは縮小 → 補間なしで拡大。座標変換は `PasteCore` の純粋関数に集約 |
 | 重複判定 | CryptoKit の SHA-256 によるコンテンツハッシュ |
@@ -157,6 +160,7 @@ open /Applications/PasteDeck.app
 |------|------|
 | ⇧⌘V | パネルの表示 / 非表示（グローバル・メニューから変更可） |
 | ⇧⌘7 | 画面の範囲を選んで文字を読み取り、コピー + 履歴へ追加（グローバル・メニューから変更可） |
+| ⌥⇧⌘P | 一時履歴モードの開始 / 終了（通常履歴を隠し、メモリ上だけに残す。グローバル・メニューから変更可） |
 | ← → | カードの選択移動（クイックプレビュー中も前後の項目へ切り替え） |
 | Tab / ⇧Tab | 種別フィルターの切り替え（すべて / テキスト / リンク / 画像 / ファイル） |
 | Space / ⌘Y | クイックプレビューを開く / 閉じる（Space は検索欄が空のときのみ） |
@@ -176,7 +180,7 @@ open /Applications/PasteDeck.app
 
 日本語入力の変換中は、Enter（変換の確定）・← →（変換範囲の調整）・esc（変換の取り消し）が入力方式側へ渡ります。変換を確定したあとに押すと、上の表のカード操作になります。
 
-メニューバーのアイコンからは、画面の文字の読み取り・監視の一時停止のほか、**「文字読み取り・コピー設定」**（出力形式・AI 校正）、**「履歴設定」**（件数上限・保持期間・未ピン履歴の消去）、**「アプリ設定」**（ショートカット・ログイン時起動・権限設定）をサブメニューで操作できます。アイコンは読み取り中はその状態を表示し、結果（成功 / 失敗）は約 1.2 秒だけ表示してから元に戻ります。
+メニューバーのアイコンからは、画面の文字の読み取り・一時履歴モード・監視の一時停止のほか、**「文字読み取り・コピー設定」**（出力形式・AI 校正）、**「履歴設定」**（件数上限・保持期間・除外アプリの設定・履歴の暗号化・未ピン履歴の消去）、**「アプリ設定」**（ショートカット・ログイン時起動・権限設定）をサブメニューで操作できます。一時履歴モード中はメニューバーアイコンが斜線付きの目に変わり、通常時は読み取り中や結果（成功 / 失敗・約 1.2 秒）を表示します。
 
 ## うまくいかないとき
 
@@ -186,13 +190,14 @@ open /Applications/PasteDeck.app
 - **メニューの「画面の文字を読み取ってコピー」にキーの表記が出ない** → そのキーを他のアプリに先に取られています。旧 RangeOCR を起動したままだとこうなるので、終了・削除するか、別の組み合わせに変更してください
 - **「AI 校正」が灰色になっている** → 項目名に理由が出ます（対応していない Mac・Apple Intelligence が OFF・モデルのダウンロード中のいずれか）。校正なしでも読み取り自体は動きます
 - **「ログイン時に起動」が設定できない** → `/Applications` など安定した場所に置いた `.app` から起動している必要があります
+- **履歴を暗号化している状態でリビルドした後にキーチェーンの確認が出る** → ad-hoc 署名のため、リビルドすると macOS が別のアプリとみなして確認ダイアログを出すことがあります。「常に許可」を選ぶと以降の起動では出なくなります。キャンセルして起動が止まった場合も、既存データは変更されずに保護されます
 - **履歴を完全に消したい** → アプリを終了してから `~/Library/Application Support/PasteDeck/` を削除してください
 
 ## 開発者向け
 
 ```bash
 swift run PasteDeck             # .app を作らず直接実行
-swift run PasteCoreTestRunner   # コアロジックのテスト（189 件）
+swift run PasteCoreTestRunner   # コアロジックのテスト（201 件）
 ```
 
 アイコンはコードで描画しています。[scripts/generate-icon.swift](scripts/generate-icon.swift) を編集 → 1024px PNG を生成 → `sips` で各解像度に縮小 → `iconutil` で `Resources/AppIcon.icns` に変換、という流れで差し替えられます。
@@ -203,25 +208,31 @@ Sources/
 │   ├── ClipboardItem.swift   # モデル定義
 │   ├── CaptureRules.swift    # 取り込み判定・種別判定・ハッシュ
 │   ├── HistoryStore.swift    # 履歴管理（重複排除・上限・ピン留め）
-│   ├── Persistence.swift     # JSON インデックス + plist 実データの永続化
+│   ├── Persistence.swift     # JSON インデックス + plist 実データの永続化（暗号化・一括移行対応）
+│   ├── HistoryCipher.swift   # AES-256-GCM 暗号化・復号・マジックヘッダ判定
+│   ├── FlavorStore.swift     # バックグラウンド読み込み口と一時モード用メモリストア
+│   ├── ExcludedApp.swift     # 取り込み除外アプリのモデルと判定・編集ルール
 │   ├── HotkeyShortcut.swift  # ショートカットの値・表示・妥当性判定
 │   ├── SearchFilter.swift    # インクリメンタル検索・種別フィルター
 │   ├── SearchText.swift      # 検索の文字そろえ（全角半角・大小文字・かな）
 │   ├── PreviewRules.swift    # クイックプレビュー・空状態メッセージの判定
 │   ├── FileLinkRules.swift   # ファイル履歴のリンク切れ判定
 │   ├── NumberKeyRules.swift  # 数字キーの割り当て（⌘1〜⌘9・画像編集の道具）
-│   ├── HotkeyAction.swift    # ホットキーの割り当て先（履歴パネル / 画面読み取り）
+│   ├── HotkeyAction.swift    # ホットキーの割り当て先（履歴パネル / 画面読み取り / 一時履歴モード）
 │   └── OCR/                  # 読み取り結果の整形（JSON・表・行連結・段落推定）
 └── PasteDeck/            # アプリ本体
     ├── main.swift
     ├── AppDelegate.swift
-    ├── ClipboardMonitor.swift    # NSPasteboard ポーリング
+    ├── ClipboardMonitor.swift    # NSPasteboard ポーリング（除外アプリ判定込み）
+    ├── KeychainKeyStore.swift    # 暗号化キーの macOS キーチェーン管理
+    ├── EncryptionPreferences.swift # 履歴暗号化の有効設定（UserDefaults）
+    ├── ExcludedAppPreferences.swift # 除外アプリ一覧の永続化（UserDefaults）
     ├── PasteService.swift        # 書き戻し + ⌘V 送出（CGEvent）
     ├── HotkeyManager.swift       # グローバルホットキーの登録・差し替え（Carbon）
     ├── HotkeyPreferences.swift   # ショートカットの永続化（UserDefaults）
     ├── StatusBarController.swift # メニューバー常駐
     ├── OCR/                      # 画面読み取り（範囲選択・Vision・AI 校正・検索用自動 OCR）
-    ├── Settings/                 # ショートカット設定ウィンドウ（キー記録）
+    ├── Settings/                 # ショートカット設定・除外アプリ設定ウィンドウ
     └── Panel/                    # 画面下スライドパネル（SwiftUI + NSPanel）
 ```
 
