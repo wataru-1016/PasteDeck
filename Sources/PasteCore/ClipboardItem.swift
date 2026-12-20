@@ -72,19 +72,22 @@ public struct CapturedContent {
     public let sourceAppBundleID: String?
     /// 画像の場合の "幅 × 高さ" 表示用ラベル
     public let imageSizeLabel: String?
+    public let searchHint: String?
 
     public init(
         flavors: [String: Data],
         fileURLs: [String] = [],
         sourceAppName: String? = nil,
         sourceAppBundleID: String? = nil,
-        imageSizeLabel: String? = nil
+        imageSizeLabel: String? = nil,
+        searchHint: String? = nil
     ) {
         self.flavors = flavors
         self.fileURLs = fileURLs
         self.sourceAppName = sourceAppName
         self.sourceAppBundleID = sourceAppBundleID
         self.imageSizeLabel = imageSizeLabel
+        self.searchHint = searchHint
     }
 }
 

@@ -4,6 +4,7 @@ import PasteCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: HistoryStore!
     private var monitor: ClipboardMonitor!
+    private var screenshotWatcher: ScreenshotWatcher!
     private var pasteService: PasteService!
     private var hotkeyManager: HotkeyManager!
     private var shortcutSettings: ShortcutSettingsController!
@@ -28,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         imageSearchIndexer = ImageSearchIndexer(store: store)
         imageSearchIndexer.start()
         monitor = ClipboardMonitor(store: store)
+        screenshotWatcher = ScreenshotWatcher(store: store, monitor: monitor)
+        monitor.onPauseChanged = { [weak self] wasPaused in self?.screenshotWatcher.pauseChanged(wasPaused: wasPaused) }
+        screenshotWatcher.refresh()
         let excludedApps = ExcludedAppPreferences.load()
         monitor.updateExcludedApps(excludedApps)
         pasteService = PasteService(store: store, monitor: monitor)
@@ -76,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBarController = StatusBarController(
             store: store,
             monitor: monitor,
+            screenshotWatcher: screenshotWatcher,
             panelController: panelController,
             shortcutSettings: shortcutSettings,
             excludedAppsSettings: excludedAppsSettings,
@@ -106,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        screenshotWatcher?.stop()
         if store?.isTemporaryMode == true {
             let discardedIDs = store.endTemporaryMode()
             ImageFileExporter.remove(ids: discardedIDs)

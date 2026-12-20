@@ -76,6 +76,20 @@ final class PasteService {
             }
         }
 
+        if item.kind == .image, let png = flavors[CaptureRules.pngType],
+           let rawURL = flavors["public.file-url"] {
+            let url = String(data: rawURL, encoding: .utf8).flatMap(URL.init(string:))
+            let existing = url.map { FileLinkRules.existing([$0]) } ?? []
+            let pasteItem = NSPasteboardItem()
+            pasteItem.setData(png, forType: .png)
+            if let url = existing.first {
+                pasteItem.setString(url.absoluteString, forType: .fileURL)
+            }
+            pasteboard.clearContents()
+            pasteboard.writeObjects([pasteItem])
+            return
+        }
+
         if !flavors.isEmpty {
             pasteboard.clearContents()
             for (type, data) in flavors {

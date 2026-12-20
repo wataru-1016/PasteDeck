@@ -30,5 +30,11 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>スクリーンショットを履歴に取り込むため、デスクトップにアクセスします。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>スクリーンショットを履歴に取り込むため、書類フォルダにアクセスします。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>スクリーンショットを履歴に取り込むため、ダウンロードフォルダにアクセスします。</string>
 </dict>
 </plist>
