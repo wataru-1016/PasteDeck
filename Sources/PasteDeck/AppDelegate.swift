@@ -46,6 +46,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return copied
         }
         panelController = PanelController(viewModel: viewModel)
+        monitor.isDoubleCopyEditEnabled = QuickPastePreferences.loadDoubleCopyEditEnabled()
+        monitor.canTriggerDoubleCopyEdit = { [weak self] in
+            guard let self else { return false }
+            return !self.panelController.isShown && !NSApp.isActive
+        }
+        monitor.onDoubleCopyDetected = { [weak self] id in
+            self?.panelController.showAndEdit(itemID: id)
+        }
+        viewModel.onQuickEditSaved = { [weak self] item in
+            guard let self else { return }
+            self.panelController.hide { [weak self] in
+                self?.pasteService.copy(item, alternate: false)
+            }
+        }
+        viewModel.onQuickEditDismissed = { [weak self] in self?.panelController.hide() }
         panelController.onPaste = { [weak self] item, alternate in
             self?.pasteService.paste(item, alternate: alternate)
         }
@@ -74,7 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotkeyManager = HotkeyManager(shortcuts: HotkeyPreferences.loadAll()) { [weak self] action in
             switch action {
-            case .panel: self?.panelController.toggle()
+            case .panel:
+                guard let self else { return }
+                self.panelController.handlePanelHotkey(
+                    requiredModifiers: self.hotkeyManager.shortcut(for: .panel).modifiers,
+                    holdSelectEnabled: QuickPastePreferences.loadHoldSelectEnabled()
+                )
             case .ocr: self?.ocrController.capture()
             case .temporaryMode: self?.toggleTemporaryMode()
             }

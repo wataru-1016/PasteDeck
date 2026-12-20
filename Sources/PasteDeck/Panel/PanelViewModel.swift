@@ -6,9 +6,10 @@ import PasteCore
 
 /// パネル UI の状態（検索・フィルター・選択）を管理する
 final class PanelViewModel: ObservableObject {
+    @Published private(set) var isHoldSelecting = false
     @Published private(set) var markedIDs: [UUID] = []
     @Published private(set) var actionFeedback: String?
-    @Published var query = ""
+    @Published var query = "" { didSet { if query != oldValue { onHoldInteraction?() } } }
     @Published var pinnedOnly = false
     @Published var selectedKind: ItemKind?
     @Published private(set) var visible: [ClipboardItem] = []
@@ -95,6 +96,10 @@ final class PanelViewModel: ObservableObject {
     @Published var imageText = ""
     @Published private(set) var imageEditError: String?
 
+    private var isQuickEditSession = false
+    var onHoldInteraction: (() -> Void)?
+    var onQuickEditSaved: ((ClipboardItem) -> Void)?
+    var onQuickEditDismissed: (() -> Void)?
     private var editingOriginalText = ""
     private var imageDraftPoints: [CGPoint] = []
     /// 読み込み中に取り消されたかどうかの判定に使う
@@ -180,7 +185,10 @@ final class PanelViewModel: ObservableObject {
         visible.firstIndex { $0.id == selectedID }
     }
 
+    func setHoldSelecting(_ selecting: Bool) { isHoldSelecting = selecting }
+
     func panelWillShow() {
+        isHoldSelecting = false
         clearMarks()
         // 編集中やプレビュー中にパネルが閉じた（他アプリをクリックした）場合、
         // 状態は破棄した扱いにする。残したままだと次に開いたときに前回の画面が載る
@@ -221,6 +229,7 @@ final class PanelViewModel: ObservableObject {
     }
 
     func togglePreview() {
+        onHoldInteraction?()
         guard !isEditing else { return }
         if isPreviewing {
             endPreview()
@@ -372,7 +381,16 @@ final class PanelViewModel: ObservableObject {
         onRecognizeText?(item)
     }
 
+    func beginQuickEdit(itemID: UUID) {
+        guard visible.contains(where: { $0.id == itemID }) else { return }
+        selectedID = itemID
+        isQuickEditSession = true
+        beginEditingSelected()
+        if !isEditing { isQuickEditSession = false }
+    }
+
     func beginEditingSelected() {
+        onHoldInteraction?()
         guard let item = selectedItem else { return }
         switch item.kind {
         case .text, .link:
@@ -406,16 +424,33 @@ final class PanelViewModel: ObservableObject {
 
     func commitEditing() {
         guard let item = editingItem else { return }
-        if TextEditRules.shouldSave(editingText, original: editingOriginalText) {
+        let wasQuickEdit = isQuickEditSession
+        let shouldSave = TextEditRules.shouldSave(editingText, original: editingOriginalText)
+        if shouldSave {
             store.replaceText(editingText, for: item.id)
-            // 装飾を破棄したので、キャッシュ済みの装飾付き表示を捨てて読み直させる
             RichTextProvider.shared.invalidate(id: item.id)
         }
+        let expectedHash = CaptureRules.contentHash(
+            flavors: TextEditRules.flavors(forEditedText: editingText), fileURLs: []
+        )
+        let updated = shouldSave ? store.items.first(where: { $0.id == item.id && $0.contentHash == expectedHash }) : nil
+        if wasQuickEdit && shouldSave && updated == nil {
+            Log.error("即編集のテキストを保存できませんでした")
+            endEditing()
+            onQuickEditDismissed?()
+            return
+        }
         endEditing()
+        if wasQuickEdit {
+            if let updated { onQuickEditSaved?(updated) }
+            else { onQuickEditDismissed?() }
+        }
     }
 
     func cancelEditing() {
+        let wasQuickEdit = isQuickEditSession
         endEditing()
+        if wasQuickEdit { onQuickEditDismissed?() }
     }
 
     // MARK: - 画像編集
@@ -544,12 +579,14 @@ final class PanelViewModel: ObservableObject {
     /// - Parameter mode: 上書き（元のアイテムを書き換える）か、新規（元を残して増やす）か
     func commitImageEditing(mode: ImageSaveMode = .overwrite) {
         guard let item = editingImageItem else { return }
+        let wasQuickEdit = isQuickEditSession
         // 入力欄に残ったままの文字も書き込んでから保存する
         commitImageText()
         // 何も描いていなければ、どちらの保存でも履歴に触れずに閉じる。
         // 新規で増やしても元と同じ画像が並ぶだけで、探すときの邪魔にしかならない
         guard let source = editingImage, (ImageEditRules.shouldSave(imageEdits) || (imageOutputSize != imageCropSize)) else {
             endEditing()
+            if wasQuickEdit { onQuickEditDismissed?() }
             return
         }
 
@@ -587,7 +624,20 @@ final class PanelViewModel: ObservableObject {
             ))
             // 元のカードは変わらないので、サムネイルの作り直しは要らない
         }
+        let expectedHash = CaptureRules.contentHash(
+            flavors: ImageEditRules.flavors(forEditedPNG: output.png), fileURLs: []
+        )
+        let updated: ClipboardItem?
+        switch mode {
+        case .overwrite: updated = store.items.first { $0.id == item.id && $0.contentHash == expectedHash }
+        case .addNew: updated = store.items.first.flatMap { $0.contentHash == expectedHash ? $0 : nil }
+        }
+        if wasQuickEdit, updated == nil {
+            imageEditError = "編集内容を保存できませんでした"
+            return
+        }
         endEditing()
+        if wasQuickEdit, let updated { onQuickEditSaved?(updated) }
     }
 
     private func makeImageDraft(lineWidth: CGFloat) -> ImageEdit? {
@@ -625,6 +675,7 @@ final class PanelViewModel: ObservableObject {
     // MARK: - 編集の終了
 
     private func endEditing() {
+        isQuickEditSession = false
         editingItem = nil
         editingText = ""
         editingOriginalText = ""

@@ -8,6 +8,19 @@ final class ClipboardMonitor {
 
     private let store: HistoryStore
     private var timer: Timer?
+    private var fastTimer: Timer?
+    private var fastPollingDeadline: Date?
+    private var doubleCopyDetector = DoubleCopyDetector()
+    var canTriggerDoubleCopyEdit: (() -> Bool)?
+    var onDoubleCopyDetected: ((UUID) -> Void)?
+    var isDoubleCopyEditEnabled = false {
+        didSet {
+            if !isDoubleCopyEditEnabled {
+                doubleCopyDetector.reset()
+                stopFastPolling()
+            }
+        }
+    }
     private var lastChangeCount = -1
     private var ignoredChangeCount: Int?
     private var excludedBundleIDs: Set<String> = []
@@ -44,6 +57,7 @@ final class ClipboardMonitor {
 
     deinit {
         timer?.invalidate()
+        fastTimer?.invalidate()
     }
 
     /// PasteService が自分で書き込んだ直後に呼び、その変更を履歴に再取り込みしない
@@ -101,7 +115,7 @@ final class ClipboardMonitor {
            }),
            let image = ImageNormalizer.normalize(url),
            image.data.count + url.absoluteString.utf8.count <= CaptureRules.maxItemBytes {
-            store.ingest(CapturedContent(
+            ingest(CapturedContent(
                 flavors: [CaptureRules.pngType: image.data, "public.file-url": Data(url.absoluteString.utf8)],
                 sourceAppName: frontApp?.localizedName,
                 sourceAppBundleID: frontApp?.bundleIdentifier,
@@ -113,13 +127,49 @@ final class ClipboardMonitor {
 
         guard !flavors.isEmpty || !fileURLs.isEmpty else { return }
 
-        store.ingest(CapturedContent(
+        ingest(CapturedContent(
             flavors: flavors,
             fileURLs: fileURLs,
             sourceAppName: frontApp?.localizedName,
             sourceAppBundleID: frontApp?.bundleIdentifier,
             imageSizeLabel: imageSizeLabel
         ))
+    }
+
+    private func ingest(_ content: CapturedContent) {
+        let now = Date()
+        let hash = CaptureRules.contentHash(flavors: content.flavors, fileURLs: content.fileURLs)
+        store.ingest(content, at: now)
+        guard isDoubleCopyEditEnabled else { return }
+        let detected = doubleCopyDetector.record(contentHash: hash, at: now)
+        startFastPolling(until: now.addingTimeInterval(0.55))
+        guard detected, canTriggerDoubleCopyEdit?() ?? true,
+              let item = store.items.first(where: { $0.contentHash == hash }) else { return }
+        guard TextEditRules.canEdit(kind: item.kind, byteSize: item.byteSize)
+            || ImageEditRules.canEdit(kind: item.kind, byteSize: item.byteSize) else { return }
+        onDoubleCopyDetected?(item.id)
+    }
+
+    private func startFastPolling(until deadline: Date) {
+        fastPollingDeadline = deadline
+        guard fastTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard self.isDoubleCopyEditEnabled, let deadline = self.fastPollingDeadline,
+                  Date() < deadline else {
+                self.stopFastPolling()
+                return
+            }
+            self.poll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fastTimer = timer
+    }
+
+    private func stopFastPolling() {
+        fastTimer?.invalidate()
+        fastTimer = nil
+        fastPollingDeadline = nil
     }
 
     private static func imageSizeLabel(from data: Data) -> String? {

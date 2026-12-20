@@ -76,6 +76,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         action: #selector(toggleEncryption),
         keyEquivalent: ""
     )
+    private let holdSelectItem = NSMenuItem(title: "片手ホールド選択", action: #selector(toggleHoldSelect), keyEquivalent: "")
+    private let doubleCopyItem = NSMenuItem(title: "⌘C 2 回押しで即編集", action: #selector(toggleDoubleCopy), keyEquivalent: "")
     private let loginItem = NSMenuItem(
         title: "ログイン時に起動",
         action: #selector(toggleLaunchAtLogin),
@@ -256,6 +258,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         loginItem.target = self
         settingsMenu.addItem(loginItem)
+        for item in [holdSelectItem, doubleCopyItem] {
+            item.target = self
+            settingsMenu.addItem(item)
+        }
         settingsMenu.addItem(.separator())
 
         let accessibilityItem = NSMenuItem(
@@ -360,6 +366,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         temporaryModeItem.state = store.isTemporaryMode ? .on : .off
         pauseItem.state = monitor.isPaused ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        holdSelectItem.state = QuickPastePreferences.loadHoldSelectEnabled() ? .on : .off
+        doubleCopyItem.state = QuickPastePreferences.loadDoubleCopyEditEnabled() ? .on : .off
 
         let excludedCount = excludedAppsSettings.currentCount
         excludedAppsItem.title = excludedCount > 0
@@ -507,6 +515,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         if alert.runModal() == .alertFirstButtonReturn {
             store.clearUnpinned()
         }
+    }
+
+    @objc private func toggleHoldSelect() {
+        QuickPastePreferences.save(holdSelectEnabled: !QuickPastePreferences.loadHoldSelectEnabled())
+    }
+
+    @objc private func toggleDoubleCopy() {
+        let enabled = !QuickPastePreferences.loadDoubleCopyEditEnabled()
+        QuickPastePreferences.save(doubleCopyEditEnabled: enabled)
+        monitor.isDoubleCopyEditEnabled = enabled
     }
 
     @objc private func toggleLaunchAtLogin() {

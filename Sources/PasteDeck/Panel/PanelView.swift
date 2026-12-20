@@ -181,7 +181,14 @@ struct PanelView: View {
             Divider()
                 .opacity(0.4)
             ScrollView(.horizontal, showsIndicators: false) {
-                KeyHintsView(alternatePaste: viewModel.alternatePaste)
+                Group {
+                    if viewModel.isHoldSelecting {
+                        Text("修飾キーを離して貼り付け　esc 中止")
+                            .font(.system(size: 12, weight: .medium))
+                    } else {
+                        KeyHintsView(alternatePaste: viewModel.alternatePaste)
+                    }
+                }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
             }

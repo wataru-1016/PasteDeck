@@ -37,6 +37,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let hostingView: NSHostingView<PanelView>
     let viewModel: PanelViewModel
     private var keyMonitor: Any?
+    private var holdEventMonitor: Any?
+    private var holdTimer: Timer?
+    private var holdState = HoldSelectStateMachine()
+    private var holdRequiredModifiers: HotkeyShortcut.Modifiers = []
     private(set) var isShown = false
     private var isAnimatingOut = false
     /// いま中身に与えている高さ。画像編集の間だけ `editingPanelHeight` になる
@@ -76,6 +80,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.contentView = container
         panel.delegate = self
 
+        viewModel.onHoldInteraction = { [weak self] in self?.stopHoldSession() }
         viewModel.onActivate = { [weak self] item, alternate in
             // 閉じアニメーション中のダブルクリックで、パネルがまだ key のうちに
             // ⌘V が合成されるのを防ぐ（表示中のときだけ受け付ける）
@@ -109,9 +114,89 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     deinit {
+        holdTimer?.invalidate()
+        if let holdEventMonitor { NSEvent.removeMonitor(holdEventMonitor) }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
+    }
+
+    func handlePanelHotkey(requiredModifiers: HotkeyShortcut.Modifiers, holdSelectEnabled: Bool) {
+        if !isShown {
+            show()
+            guard isShown, holdSelectEnabled,
+                  !HoldSelectStateMachine.areAllRequiredModifiersReleased(
+                    current: Self.currentModifiers(), required: requiredModifiers
+                  ) else { return }
+            holdRequiredModifiers = requiredModifiers
+            holdState.openedByHotkey(modifiersHeld: true)
+            startHoldMonitoring()
+        } else if holdState.phase != .inactive {
+            if holdState.hotkeyPressedAgain() == .moveNext {
+                viewModel.moveSelection(1)
+                viewModel.setHoldSelecting(true)
+            }
+        } else {
+            hide()
+        }
+    }
+
+    func showAndEdit(itemID: UUID) {
+        if !isShown { show() }
+        guard isShown else { return }
+        viewModel.beginQuickEdit(itemID: itemID)
+    }
+
+    private static func currentModifiers() -> HotkeyShortcut.Modifiers {
+        let flags = NSEvent.modifierFlags
+        var modifiers: HotkeyShortcut.Modifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        return modifiers
+    }
+
+    private func startHoldMonitoring() {
+        stopHoldMonitoring()
+        holdEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .flagsChanged { self.checkHoldModifiers() }
+            else { self.stopHoldSession() }
+            return event
+        }
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+            self?.checkHoldModifiers()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        holdTimer = timer
+    }
+
+    private func checkHoldModifiers() {
+        guard holdState.phase != .inactive else { return }
+        if !isShown || viewModel.isEditing || viewModel.isPreviewing {
+            stopHoldSession()
+            return
+        }
+        guard HoldSelectStateMachine.areAllRequiredModifiersReleased(
+            current: Self.currentModifiers(), required: holdRequiredModifiers
+        ) else { return }
+        let action = holdState.modifiersReleased()
+        stopHoldSession()
+        if action == .confirmPaste { viewModel.activateSelected(alternate: false) }
+    }
+
+    private func stopHoldMonitoring() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+        if let holdEventMonitor { NSEvent.removeMonitor(holdEventMonitor) }
+        holdEventMonitor = nil
+    }
+
+    private func stopHoldSession() {
+        stopHoldMonitoring()
+        holdState.reset()
+        viewModel.setHoldSelecting(false)
     }
 
     func toggle() {
@@ -147,6 +232,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func hide(completion: (() -> Void)? = nil) {
+        stopHoldSession()
         guard isShown, !isAnimatingOut else {
             completion?()
             return
@@ -193,6 +279,15 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// 消費したら nil、検索フィールドへ流すならイベントを返す
     private func handleKey(_ event: NSEvent) -> NSEvent? {
+        if holdState.phase != .inactive {
+            if event.keyCode == 53 {
+                _ = holdState.cancelByEscape()
+                stopHoldSession()
+                hide()
+                return nil
+            }
+            stopHoldSession()
+        }
         // 日本語入力の変換中はすべてのキーを IME へ渡す。↩ は変換の確定、← → は
         // 変換範囲の調整、esc は変換の取り消しに使われるため、ここで奪うと検索が打てない
         if isComposingText { return event }
