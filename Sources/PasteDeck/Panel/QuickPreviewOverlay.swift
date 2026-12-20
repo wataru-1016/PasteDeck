@@ -383,7 +383,7 @@ struct QuickPreviewOverlay: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Text(footerHints)
+            Text(viewModel.actionFeedback ?? footerHints)
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
@@ -400,8 +400,11 @@ struct QuickPreviewOverlay: View {
                 }
             }
 
+            Button("コピー") { viewModel.copySelected(alternate: false) }
+                .help("コピー（⌥↩）")
+
             Button("貼り付け") {
-                viewModel.activate(item, alternate: false)
+                viewModel.activateSelected(alternate: false)
             }
             .buttonStyle(.borderedProminent)
         }
@@ -409,7 +412,7 @@ struct QuickPreviewOverlay: View {
 
     private var footerHints: String {
         let alternateLabel = viewModel.alternatePaste == .plainText ? "プレーン" : "ファイル"
-        var parts = ["←→ 切替", "↩ 貼り付け", "⇧↩ \(alternateLabel)"]
+        var parts = ["←→ 切替", "↩ 貼り付け", "⌥↩ コピー", "⇧↩ \(alternateLabel)"]
         if canEdit {
             parts.append("⌘E 編集")
         }

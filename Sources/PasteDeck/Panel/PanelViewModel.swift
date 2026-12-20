@@ -6,6 +6,8 @@ import PasteCore
 
 /// パネル UI の状態（検索・フィルター・選択）を管理する
 final class PanelViewModel: ObservableObject {
+    @Published private(set) var markedIDs: [UUID] = []
+    @Published private(set) var actionFeedback: String?
     @Published var query = ""
     @Published var pinnedOnly = false
     @Published var selectedKind: ItemKind?
@@ -115,6 +117,9 @@ final class PanelViewModel: ObservableObject {
     let store: HistoryStore
     /// アイテム決定時（Enter / ダブルクリック）の処理。PanelController が設定する
     var onActivate: ((ClipboardItem, _ alternate: Bool) -> Void)?
+    var onCopy: ((ClipboardItem, Bool) -> Void)?
+    var onActivateMultiple: (([ClipboardItem], Bool) -> Void)?
+    var onCopyMultiple: (([ClipboardItem], Bool) -> Void)?
     /// パネルの高さモード変化（通常 / プレビュー / 画像編集）。PanelController が設定する
     var onPanelHeightModeChange: ((PanelHeightMode) -> Void)?
     /// カードのドラッグが終わったときの処理。引数はどこかに置かれたかどうか。
@@ -146,9 +151,15 @@ final class PanelViewModel: ObservableObject {
                 // 切替前の履歴内容が画面に残ってしまうため即座に閉じる
                 if self.isEditing { self.endEditing() }
                 if self.isPreviewing { self.endPreview() }
+                self.clearMarks()
                 self.isTemporaryMode = enabled
             }
             .store(in: &cancellables)
+
+        store.$items.sink { [weak self] items in
+            guard let self else { return }
+            self.markedIDs = MultiPasteRules.pruned(self.markedIDs, existingIDs: Set(items.map(\.id)))
+        }.store(in: &cancellables)
 
         Publishers.CombineLatest4(store.$items, $query, $pinnedOnly, $selectedKind)
             .map { items, query, pinnedOnly, selectedKind in
@@ -170,6 +181,7 @@ final class PanelViewModel: ObservableObject {
     }
 
     func panelWillShow() {
+        clearMarks()
         // 編集中やプレビュー中にパネルが閉じた（他アプリをクリックした）場合、
         // 状態は破棄した扱いにする。残したままだと次に開いたときに前回の画面が載る
         if isEditing { endEditing() }
@@ -243,9 +255,49 @@ final class PanelViewModel: ObservableObject {
         onActivate?(item, alternate)
     }
 
-    func activateSelected(alternate: Bool) {
+    var markedItems: [ClipboardItem] {
+        markedIDs.compactMap { id in store.items.first { $0.id == id } }
+    }
+
+    var markedPlan: MultiPastePlan? { MultiPasteRules.plan(for: markedItems) }
+
+    func markOrder(for id: UUID) -> Int? { MultiPasteRules.orderNumber(of: id, in: markedIDs) }
+
+    func toggleMark(_ item: ClipboardItem) {
+        markedIDs = MultiPasteRules.toggled(item.id, in: markedIDs)
+        actionFeedback = nil
+    }
+
+    func toggleMarkSelected() {
         guard let item = selectedItem else { return }
-        activate(item, alternate: alternate)
+        toggleMark(item)
+    }
+
+    func clearMarks() {
+        markedIDs = []
+        actionFeedback = nil
+    }
+
+    func copy(_ item: ClipboardItem) { onCopy?(item, false) }
+
+    func copySelected(alternate: Bool) {
+        if !markedItems.isEmpty {
+            if case .sequential = markedPlan {
+                actionFeedback = "テキストと画像・ファイルが混在しているためまとめてコピーできません（↩ で順番に貼り付けできます）"
+                return
+            }
+            onCopyMultiple?(markedItems, alternate)
+        } else if let item = selectedItem {
+            onCopy?(item, alternate)
+        }
+    }
+
+    func activateSelected(alternate: Bool) {
+        if !markedItems.isEmpty {
+            onActivateMultiple?(markedItems, alternate)
+        } else if let item = selectedItem {
+            activate(item, alternate: alternate)
+        }
     }
 
     /// ⌘1〜⌘9。並びの n 番目（0 始まり）を選ばずにそのまま貼り付ける。

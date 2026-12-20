@@ -12,6 +12,9 @@ struct PanelView: View {
             if viewModel.isTemporaryMode {
                 temporaryModeBanner
             }
+            if !viewModel.markedIDs.isEmpty || viewModel.actionFeedback != nil {
+                selectionBar
+            }
             content
             bottomHintBar
         }
@@ -153,6 +156,26 @@ struct PanelView: View {
         .background(Color.purple.opacity(0.14))
     }
 
+    private var selectionBar: some View {
+        HStack(spacing: 8) {
+            if let feedback = viewModel.actionFeedback {
+                Text(feedback)
+            } else {
+                let sequential = { if case .sequential = viewModel.markedPlan { return true }; return false }()
+                Text(sequential
+                     ? "\(viewModel.markedIDs.count) 件選択中（↩ 順番に貼り付け / esc 解除）"
+                     : "\(viewModel.markedIDs.count) 件選択中（↩ まとめて貼り付け / ⌘C コピー / esc 解除）")
+            }
+            Spacer(minLength: 4)
+            Button("解除") { viewModel.clearMarks() }.buttonStyle(.plain)
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 3)
+        .background(Color.accentColor.opacity(0.10))
+    }
+
     private var bottomHintBar: some View {
         VStack(spacing: 0) {
             Divider()
@@ -255,6 +278,8 @@ struct PanelView: View {
                             ItemCardView(
                                 item: item,
                                 isSelected: item.id == viewModel.selectedID,
+                                markOrder: viewModel.markOrder(for: item.id),
+                                cardHeight: 214 - (viewModel.isTemporaryMode ? 24 : 0) - ((!viewModel.markedIDs.isEmpty || viewModel.actionFeedback != nil) ? 22 : 0),
                                 quickPasteKey: NumberKeyRules.quickPasteLabel(forIndex: index),
                                 viewModel: viewModel
                             )

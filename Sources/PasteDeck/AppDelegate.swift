@@ -50,6 +50,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.pasteService.paste(item, alternate: alternate)
         }
 
+        panelController.onCopy = { [weak self] item, alternate in
+            self?.pasteService.copy(item, alternate: alternate)
+        }
+        panelController.onPasteMultiple = { [weak self] items, alternate in
+            self?.pasteService.pasteMultiple(items, alternate: alternate)
+        }
+        panelController.onCopyMultiple = { [weak self] items, alternate in
+            self?.pasteService.copyMultiple(items, alternate: alternate)
+        }
+
         ocrController = OCRController(
             store: store,
             monitor: monitor,

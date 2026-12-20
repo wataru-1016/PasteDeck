@@ -44,6 +44,9 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// 貼り付け実行時の処理。AppDelegate が設定する
     var onPaste: ((ClipboardItem, _ alternate: Bool) -> Void)?
+    var onCopy: ((ClipboardItem, Bool) -> Void)?
+    var onPasteMultiple: (([ClipboardItem], Bool) -> Void)?
+    var onCopyMultiple: (([ClipboardItem], Bool) -> Void)?
 
     init(viewModel: PanelViewModel) {
         self.viewModel = viewModel
@@ -78,6 +81,18 @@ final class PanelController: NSObject, NSWindowDelegate {
             // ⌘V が合成されるのを防ぐ（表示中のときだけ受け付ける）
             guard let self, self.isShown else { return }
             self.hide { self.onPaste?(item, alternate) }
+        }
+        viewModel.onCopy = { [weak self] item, alternate in
+            guard let self, self.isShown else { return }
+            self.hide { self.onCopy?(item, alternate) }
+        }
+        viewModel.onActivateMultiple = { [weak self] items, alternate in
+            guard let self, self.isShown else { return }
+            self.hide { self.onPasteMultiple?(items, alternate) }
+        }
+        viewModel.onCopyMultiple = { [weak self] items, alternate in
+            guard let self, self.isShown else { return }
+            self.hide { self.onCopyMultiple?(items, alternate) }
         }
         viewModel.onPanelHeightModeChange = { [weak self] mode in
             self?.setHeightMode(mode)
@@ -193,7 +208,11 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         switch event.keyCode {
         case 53:  // esc
-            hide()
+            if viewModel.markedIDs.isEmpty { hide() } else { viewModel.clearMarks() }
+            return nil
+        case 8 where modifiers == .command:  // ⌘C
+            if ((panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 { return event }
+            viewModel.copySelected(alternate: false)
             return nil
         case 48 where modifiers.isEmpty || modifiers == .shift:  // Tab / ⇧Tab
             viewModel.cycleKindFilter(reverse: modifiers.contains(.shift))
@@ -215,7 +234,14 @@ final class PanelController: NSObject, NSWindowDelegate {
             viewModel.moveSelection(1)
             return nil
         case 36, 76:  // return / keypad enter
-            viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            if modifiers == .option || modifiers == [.option, .shift] {
+                viewModel.copySelected(alternate: modifiers.contains(.shift))
+            } else if modifiers.isEmpty || modifiers == .shift {
+                viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            }
+            return nil
+        case 2 where modifiers == .command:  // ⌘D
+            viewModel.toggleMarkSelected()
             return nil
         // 修飾キーは `contains(.command)` ではなく完全一致で判定する。
         // `contains` は ⇧⌘ の組み合わせにも一致するため、⌘◯ と ⇧⌘◯ を
@@ -274,7 +300,14 @@ final class PanelController: NSObject, NSWindowDelegate {
             viewModel.moveSelection(1)
             return nil
         case 36, 76:  // return / keypad enter
-            viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            if modifiers == .option || modifiers == [.option, .shift] {
+                viewModel.copySelected(alternate: modifiers.contains(.shift))
+            } else if modifiers.isEmpty || modifiers == .shift {
+                viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            }
+            return nil
+        case 2 where modifiers == .command:  // ⌘D
+            viewModel.toggleMarkSelected()
             return nil
         case 14 where modifiers == .command:  // ⌘E
             viewModel.beginEditingSelected()

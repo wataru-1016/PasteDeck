@@ -16,22 +16,98 @@ final class PasteService {
     private let store: HistoryStore
     private let monitor: ClipboardMonitor
     private var didShowAccessibilityHint = false
+    private var pasteToken = UUID()
 
     init(store: HistoryStore, monitor: ClipboardMonitor) {
         self.store = store
         self.monitor = monitor
     }
 
-    /// - Parameter alternate: ⇧ を押しながら決定したか。
-    ///   押していれば `PasteRules.alternatePaste(for:)` が決めた貼り方になる
-    func paste(_ item: ClipboardItem, alternate: Bool) {
+    func copy(_ item: ClipboardItem, alternate: Bool) {
+        pasteToken = UUID()
         writeToPasteboard(item, alternate: alternate)
         monitor.ignoreNextChange()
         store.moveToFront(item.id)
+    }
 
+    func paste(_ item: ClipboardItem, alternate: Bool) {
+        copy(item, alternate: alternate)
         guard ensureAccessibilityPermission() else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keystrokeDelay) {
-            Self.postCommandV()
+        let token = pasteToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keystrokeDelay) { [weak self] in
+            guard self?.pasteToken == token else { return }
+            Self.postCommandV(isValid: { [weak self] in self?.pasteToken == token })
+        }
+    }
+
+    @discardableResult
+    func copyMultiple(_ items: [ClipboardItem], alternate: Bool) -> Bool {
+        pasteToken = UUID()
+        guard let plan = MultiPasteRules.plan(for: items) else { return false }
+        switch plan {
+        case .single:
+            copy(items[0], alternate: alternate)
+            return true
+        case .sequential:
+            return false
+        case .joinedText:
+            let texts = items.map { item in
+                store.flavors(for: item.id)?[CaptureRules.plainTextType]
+                    .flatMap { String(data: $0, encoding: .utf8) } ?? item.preview
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(MultiPasteRules.joinTexts(texts), forType: .string)
+        case .fileGroup:
+            var urls: [URL] = []
+            for item in items {
+                if item.kind == .fileList {
+                    urls += FileLinkRules.existing((item.fileURLs ?? []).compactMap { URL(string: $0) })
+                } else if let png = store.flavors(for: item.id)?[CaptureRules.pngType],
+                          let url = ImageFileExporter.write(png: png, item: item) {
+                    urls.append(url)
+                }
+            }
+            let unique = MultiPasteRules.deduplicatedURLStrings(urls.map(\.absoluteString)).compactMap(URL.init(string:))
+            guard !unique.isEmpty else { return false }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.writeObjects(unique as [NSURL])
+        }
+        monitor.ignoreNextChange()
+        for id in MultiPasteRules.moveToFrontOrder(for: items.map(\.id)) { store.moveToFront(id) }
+        return true
+    }
+
+    func pasteMultiple(_ items: [ClipboardItem], alternate: Bool) {
+        pasteToken = UUID()
+        guard let plan = MultiPasteRules.plan(for: items) else { return }
+        switch plan {
+        case .single:
+            paste(items[0], alternate: alternate)
+        case .joinedText, .fileGroup:
+            guard copyMultiple(items, alternate: alternate), ensureAccessibilityPermission() else { return }
+            let token = pasteToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.keystrokeDelay) { [weak self] in
+                guard self?.pasteToken == token else { return }
+                Self.postCommandV(isValid: { [weak self] in self?.pasteToken == token })
+            }
+        case .sequential:
+            guard ensureAccessibilityPermission(sequential: true) else { return }
+            let token = pasteToken
+            for id in MultiPasteRules.moveToFrontOrder(for: items.map(\.id)) { store.moveToFront(id) }
+            func step(_ index: Int) {
+                guard pasteToken == token, items.indices.contains(index) else { return }
+                writeToPasteboard(items[index], alternate: alternate)
+                monitor.ignoreNextChange()
+                Self.postCommandV(isValid: { [weak self] in self?.pasteToken == token }) { [weak self] in
+                    guard self?.pasteToken == token else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + MultiPasteRules.sequentialPasteInterval) {
+                        step(index + 1)
+                    }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.keystrokeDelay) { step(0) }
         }
     }
 
@@ -109,24 +185,28 @@ final class PasteService {
     /// こともできず、あれは 1 つのアプリに対して一度しか表示されないため、閉じられたあとは
     /// 何の反応もないまま貼り付けに失敗し続けることになる。案内は自前のものに一本化し、
     /// システムへの要求は「システム設定を開く」を押したときだけ行う
-    private func ensureAccessibilityPermission() -> Bool {
+    private func ensureAccessibilityPermission(sequential: Bool = false) -> Bool {
         if AXIsProcessTrusted() { return true }
 
         if !didShowAccessibilityHint {
             didShowAccessibilityHint = true
-            showAccessibilityHint()
+            showAccessibilityHint(sequential: sequential)
         }
         return false
     }
 
-    private func showAccessibilityHint() {
+    private func showAccessibilityHint(sequential: Bool) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "自動貼り付けにはアクセシビリティ権限が必要です"
-        alert.informativeText = """
-        選んだ内容はすでにクリップボードにコピーされているため、⌘V で貼り付けられます。
-        Enter だけで自動貼り付けするには、システム設定の「プライバシーとセキュリティ > アクセシビリティ」で PasteDeck を許可してください。
-        """
+        if sequential {
+            alert.informativeText = "複数の種別を順番に貼り付けるにはアクセシビリティ権限が必要です。システム設定の「プライバシーとセキュリティ > アクセシビリティ」で PasteDeck を許可してください。"
+        } else {
+            alert.informativeText = """
+            選んだ内容はすでにクリップボードにコピーされているため、⌘V で貼り付けられます。
+            Enter だけで自動貼り付けするには、システム設定の「プライバシーとセキュリティ > アクセシビリティ」で PasteDeck を許可してください。
+            """
+        }
         alert.addButton(withTitle: "システム設定を開く")
         alert.addButton(withTitle: "あとで")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -158,11 +238,12 @@ final class PasteService {
     /// これは PasteDeck 自身のグローバルホットキーでもあるため、貼り付けの代わりに
     /// パネルが開き直ってしまう（⌥ でも「⌥⌘V が届く」同じ問題が起きる）。
     /// 離されるのを短い時間だけ待ち、待ちきれなければそのまま送出する
-    private static func postCommandV(waited: TimeInterval = 0) {
+    private static func postCommandV(waited: TimeInterval = 0, isValid: @escaping () -> Bool = { true }, completion: (() -> Void)? = nil) {
+        guard isValid() else { return }
         let isBlocked = !NSEvent.modifierFlags.intersection(conflictingModifiers).isEmpty
         if isBlocked, waited < modifierReleaseTimeout {
             DispatchQueue.main.asyncAfter(deadline: .now() + modifierPollInterval) {
-                postCommandV(waited: waited + modifierPollInterval)
+                postCommandV(waited: waited + modifierPollInterval, isValid: isValid, completion: completion)
             }
             return
         }
@@ -174,5 +255,6 @@ final class PasteService {
         keyUp?.flags = .maskCommand
         keyDown?.post(tap: .cgSessionEventTap)
         keyUp?.post(tap: .cgSessionEventTap)
+        completion?()
     }
 }

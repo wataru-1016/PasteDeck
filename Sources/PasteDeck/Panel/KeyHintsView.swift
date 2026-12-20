@@ -28,6 +28,8 @@ struct KeyHintsView: View {
         [
             KeyHint(key: "↩", label: "貼り付け"),
             KeyHint(key: "⇧↩", label: Self.label(for: alternatePaste)),
+            KeyHint(key: "⌘C / ⌥↩", label: "コピー"),
+            KeyHint(key: "⌘D", label: "複数選択"),
             KeyHint(key: "Space", label: "プレビュー"),
             KeyHint(key: "⌘1〜9", label: "番号で貼り付け"),
             KeyHint(key: "⌘E", label: "編集"),

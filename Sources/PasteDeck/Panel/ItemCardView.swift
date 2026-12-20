@@ -34,6 +34,8 @@ extension ItemKind {
 struct ItemCardView: View {
     let item: ClipboardItem
     let isSelected: Bool
+    let markOrder: Int?
+    let cardHeight: CGFloat
     /// このカードを直接貼り付けるキーの表記（先頭 9 枚だけ。10 枚目以降は nil）
     let quickPasteKey: String?
     @ObservedObject var viewModel: PanelViewModel
@@ -58,7 +60,7 @@ struct ItemCardView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer
         }
-        .frame(width: 240, height: 214)
+        .frame(width: 240, height: cardHeight)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(nsColor: .controlBackgroundColor).opacity(0.92))
@@ -67,8 +69,8 @@ struct ItemCardView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(
-                    isSelected ? Color.accentColor : Color.primary.opacity(0.09),
-                    lineWidth: isSelected ? 2.5 : 1
+                    isSelected || markOrder != nil ? Color.accentColor : Color.primary.opacity(0.09),
+                    lineWidth: isSelected || markOrder != nil ? 2.5 : 1
                 )
         )
         .shadow(
@@ -79,8 +81,15 @@ struct ItemCardView: View {
         .offset(y: isHovering ? -2 : 0)
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .onHover { isHovering = $0 }
-        .simultaneousGesture(TapGesture().onEnded { viewModel.select(item) })
-        .onTapGesture(count: 2) { viewModel.activate(item) }
+        .simultaneousGesture(TapGesture().onEnded {
+            if NSEvent.modifierFlags.contains(.command) { viewModel.toggleMark(item) }
+            else { viewModel.select(item) }
+        })
+        .onTapGesture(count: 2) {
+            guard !NSEvent.modifierFlags.contains(.command) else { return }
+            if viewModel.markedIDs.isEmpty { viewModel.activate(item) }
+            else { viewModel.activateSelected(alternate: false) }
+        }
         // 掴んで Finder などへ直接置けるようにする。AppKit のドラッグセッションを
         // 自分で始めるため、ここでは「動かし始めた」ことだけを拾う。
         // 二重に始まらないよう、実際の開始判定は PanelViewModel 側で行う
@@ -94,6 +103,13 @@ struct ItemCardView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
+            if let markOrder {
+                Text("\(markOrder)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Color.accentColor))
+            }
             // 押せるキーをカード自身に出しておく。ヒント欄に「⌘1〜9」とだけ書いても、
             // 何枚目が何番なのかは数えないと分からない
             if let quickPasteKey {
@@ -132,6 +148,13 @@ struct ItemCardView: View {
 
     private var hoverActions: some View {
         HStack(spacing: 6) {
+            Button { viewModel.copy(item) } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help("コピー")
+
             Button {
                 viewModel.beginPreview(item)
             } label: {
