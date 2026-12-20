@@ -12,6 +12,10 @@ private final class KeyablePanel: NSPanel {
 /// .nonactivatingPanel を使い、前面アプリをアクティブなまま保つのが貼り付けの要。
 final class PanelController: NSObject, NSWindowDelegate {
     private static let panelHeight: CGFloat = 340
+    /// クイックプレビュー中の高さ。長文や高精細な画像を見やすくしつつ、
+    /// 画像編集よりは控えめにして「閲覧だけ」と「描き込み」の切り替えを直感的にする
+    private static let previewHeightRatio: CGFloat = 0.72
+    private static let minPreviewPanelHeight: CGFloat = 560
     /// 画像編集中の高さ。340pt のままではキャンバスが小さすぎて塗る場所を狙えない。
     /// 固定値ではなく画面の高さに対する割合で決める。固定だと、広いディスプレイほど
     /// 上下に余白ばかりが残り、画面の割にキャンバスが小さいままになる
@@ -75,8 +79,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             guard let self, self.isShown else { return }
             self.hide { self.onPaste?(item, alternate) }
         }
-        viewModel.onImageEditingChange = { [weak self] isEditing in
-            self?.setExpanded(isEditing)
+        viewModel.onPanelHeightModeChange = { [weak self] mode in
+            self?.setHeightMode(mode)
         }
         viewModel.onDragEnded = { [weak self] didDrop in
             guard let self else { return }
@@ -183,10 +187,26 @@ final class PanelController: NSObject, NSWindowDelegate {
         if viewModel.isEditing {
             return handleEditingKey(event, modifiers: modifiers)
         }
+        if viewModel.isPreviewing {
+            return handlePreviewKey(event, modifiers: modifiers)
+        }
 
         switch event.keyCode {
         case 53:  // esc
             hide()
+            return nil
+        case 48 where modifiers.isEmpty || modifiers == .shift:  // Tab / ⇧Tab
+            viewModel.cycleKindFilter(reverse: modifiers.contains(.shift))
+            return nil
+        case 49 where modifiers.isEmpty:  // Space（検索欄が空のときだけプレビュー）
+            guard PreviewRules.canOpenPreviewWithSpace(
+                query: viewModel.query,
+                hasItems: !viewModel.visible.isEmpty
+            ) else { return event }
+            viewModel.togglePreview()
+            return nil
+        case 16 where modifiers == .command:  // ⌘Y
+            viewModel.togglePreview()
             return nil
         case 123:  // ←
             viewModel.moveSelection(-1)
@@ -227,6 +247,49 @@ final class PanelController: NSObject, NSWindowDelegate {
                 return nil
             }
             return event
+        }
+    }
+
+    /// クイックプレビュー中のキー操作。
+    /// ⌘C や ⌘A はプレビュー内の文字選択コピーに活かすためメインメニューへ通し、
+    /// 修飾キーのない文字入力は裏の検索欄へ漏れないようここで消費する
+    private func handlePreviewKey(
+        _ event: NSEvent,
+        modifiers: NSEvent.ModifierFlags
+    ) -> NSEvent? {
+        switch event.keyCode {
+        case 53:  // esc
+            viewModel.endPreview()
+            return nil
+        case 49 where modifiers.isEmpty:  // Space
+            viewModel.endPreview()
+            return nil
+        case 16 where modifiers == .command:  // ⌘Y
+            viewModel.endPreview()
+            return nil
+        case 123:  // ←
+            viewModel.moveSelection(-1)
+            return nil
+        case 124:  // →
+            viewModel.moveSelection(1)
+            return nil
+        case 36, 76:  // return / keypad enter
+            viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            return nil
+        case 14 where modifiers == .command:  // ⌘E
+            viewModel.beginEditingSelected()
+            return nil
+        case 15 where modifiers == .command:  // ⌘R
+            viewModel.recognizeSelected()
+            return nil
+        case 35 where modifiers == .command:  // ⌘P
+            viewModel.togglePinSelected()
+            return nil
+        case 51 where modifiers == .command:  // ⌘⌫
+            viewModel.deleteSelected()
+            return nil
+        default:
+            return modifiers.contains(.command) ? event : nil
         }
     }
 
@@ -358,23 +421,29 @@ final class PanelController: NSObject, NSWindowDelegate {
         )
     }
 
-    /// 画像編集中のパネルの高さ。画面をはみ出さない範囲で、できるだけ大きく取る
-    private static func editingHeight(inside visibleFrame: NSRect) -> CGFloat {
-        let preferred = max(visibleFrame.height * editingHeightRatio, minEditingPanelHeight)
-        return min(preferred, visibleFrame.height)
+    /// 高さモードに応じたパネルの高さ。画面をはみ出さない範囲で計算する
+    private static func height(for mode: PanelHeightMode, inside visibleFrame: NSRect) -> CGFloat {
+        switch mode {
+        case .compact:
+            return panelHeight
+        case .preview:
+            let preferred = max(visibleFrame.height * previewHeightRatio, minPreviewPanelHeight)
+            return min(preferred, visibleFrame.height)
+        case .imageEditing:
+            let preferred = max(visibleFrame.height * editingHeightRatio, minEditingPanelHeight)
+            return min(preferred, visibleFrame.height)
+        }
     }
 
-    /// 画像編集の間だけパネルを高くする。
+    /// プレビューや画像編集の間だけパネルの高さを広げる。
     ///
     /// 高さが変わる間は中身を窓へ張り付ける（`.height`）。上端固定（`.minYMargin`）の
     /// ままだと、伸びた分がそのまま中身の下の空白として残ってしまう
-    private func setExpanded(_ expanded: Bool) {
+    private func setHeightMode(_ mode: PanelHeightMode) {
         guard isShown, !isAnimatingOut else { return }
         guard let screen = panel.screen ?? screenWithMouse() else { return }
 
-        let height = expanded
-            ? Self.editingHeight(inside: screen.visibleFrame)
-            : Self.panelHeight
+        let height = Self.height(for: mode, inside: screen.visibleFrame)
         guard height != contentHeight else { return }
         contentHeight = height
 

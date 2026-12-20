@@ -60,6 +60,14 @@ public enum CaptureRules {
         return String(trimmed.prefix(searchTextMaxLength))
     }
 
+    /// 画像から自動抽出した文字を検索インデックス用に整える。
+    /// 空文字は「解析済み・文字なし」の印としてそのまま返す（nil にしない）
+    public static func ocrSearchText(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > searchTextMaxLength else { return trimmed }
+        return String(trimmed.prefix(searchTextMaxLength))
+    }
+
     public static func contentHash(flavors: [String: Data], fileURLs: [String]) -> String {
         var hasher = SHA256()
         for key in flavors.keys.sorted() {

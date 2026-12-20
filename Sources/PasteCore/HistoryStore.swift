@@ -174,6 +174,7 @@ public final class HistoryStore: ObservableObject {
             kind: kind,
             preview: CaptureRules.makePreview(text),
             searchText: CaptureRules.searchText(text),
+            ocrText: nil,
             charCount: text.count,
             fileURLs: nil,
             sourceAppName: original.sourceAppName,
@@ -222,6 +223,8 @@ public final class HistoryStore: ObservableObject {
             preview: Self.imagePreview(sizeLabel: sizeLabel),
             // 画像に検索できる本文は無い
             searchText: nil,
+            // 黒塗り・モザイクなどで隠した文字が検索に残らないよう、OCR 結果は必ず消す
+            ocrText: nil,
             charCount: nil,
             fileURLs: nil,
             sourceAppName: original.sourceAppName,
@@ -230,6 +233,38 @@ public final class HistoryStore: ObservableObject {
             isPinned: original.isPinned,
             byteSize: png.count,
             contentHash: CaptureRules.contentHash(flavors: flavors, fileURLs: [])
+        )
+        items = updated
+        persistIndex()
+    }
+
+    /// 画像からバックグラウンドで抽出した検索用テキストを保存する。
+    ///
+    /// 削除済みや上書き編集済みの画像へ古い解析結果が紛れ込まないよう、
+    /// `contentHash` が一致するときだけ反映する。並び順・時刻・ピン状態は変えない
+    public func setOCRText(_ rawText: String, for id: UUID, expectedContentHash: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let original = items[index]
+        guard original.kind == .image, original.contentHash == expectedContentHash else { return }
+
+        let normalized = CaptureRules.ocrSearchText(rawText)
+        guard original.ocrText != normalized else { return }
+
+        var updated = items
+        updated[index] = ClipboardItem(
+            id: original.id,
+            kind: original.kind,
+            preview: original.preview,
+            searchText: original.searchText,
+            ocrText: normalized,
+            charCount: original.charCount,
+            fileURLs: original.fileURLs,
+            sourceAppName: original.sourceAppName,
+            sourceAppBundleID: original.sourceAppBundleID,
+            createdAt: original.createdAt,
+            isPinned: original.isPinned,
+            byteSize: original.byteSize,
+            contentHash: original.contentHash
         )
         items = updated
         persistIndex()
@@ -290,6 +325,7 @@ public final class HistoryStore: ObservableObject {
             kind: existing.kind,
             preview: existing.preview,
             searchText: existing.searchText,
+            ocrText: existing.ocrText,
             charCount: existing.charCount,
             fileURLs: existing.fileURLs,
             sourceAppName: hasNewSource ? content.sourceAppName : existing.sourceAppName,

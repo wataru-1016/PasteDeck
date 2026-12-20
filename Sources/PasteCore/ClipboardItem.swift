@@ -1,7 +1,7 @@
 import Foundation
 
 /// 履歴アイテムの種別
-public enum ItemKind: String, Codable, Equatable {
+public enum ItemKind: String, Codable, Equatable, CaseIterable, Sendable {
     case text
     case link
     case image
@@ -17,6 +17,9 @@ public struct ClipboardItem: Codable, Identifiable, Equatable {
     /// preview に収まりきらなかった本文を、検索用に長めに持ったもの（先頭 2000 文字まで）。
     /// preview で足りる場合は nil。表示には使わない
     public let searchText: String?
+    /// 画像から自動抽出した検索用テキスト。
+    /// nil は未解析（または画像以外）、空文字は「解析済み・文字なし」の印
+    public let ocrText: String?
     public let charCount: Int?
     /// fileList の場合のみ: file:// URL 文字列の配列
     public let fileURLs: [String]?
@@ -33,6 +36,7 @@ public struct ClipboardItem: Codable, Identifiable, Equatable {
         kind: ItemKind,
         preview: String,
         searchText: String? = nil,
+        ocrText: String? = nil,
         charCount: Int?,
         fileURLs: [String]?,
         sourceAppName: String?,
@@ -46,6 +50,7 @@ public struct ClipboardItem: Codable, Identifiable, Equatable {
         self.kind = kind
         self.preview = preview
         self.searchText = searchText
+        self.ocrText = ocrText
         self.charCount = charCount
         self.fileURLs = fileURLs
         self.sourceAppName = sourceAppName

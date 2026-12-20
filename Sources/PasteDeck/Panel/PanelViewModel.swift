@@ -7,8 +7,11 @@ import PasteCore
 final class PanelViewModel: ObservableObject {
     @Published var query = ""
     @Published var pinnedOnly = false
+    @Published var selectedKind: ItemKind?
     @Published private(set) var visible: [ClipboardItem] = []
     @Published var selectedID: UUID?
+    /// クイックプレビュー表示中か
+    @Published private(set) var isPreviewing = false
     /// インクリメントすると検索フィールドへフォーカスが移る
     @Published var focusToken = 0
 
@@ -56,12 +59,20 @@ final class PanelViewModel: ObservableObject {
     var isImageEditing: Bool { editingImageItem != nil }
     /// 文字の入力欄を出しているか。キー入力を入力欄へ通すかの判定に使う
     var isTypingImageText: Bool { imageTextAnchor != nil }
+    /// 現在の状態に応じたパネルの高さモード
+    var panelHeightMode: PanelHeightMode {
+        if isImageEditing { return .imageEditing }
+        if isPreviewing { return .preview }
+        return .compact
+    }
+
+    private var lastNotifiedHeightMode: PanelHeightMode = .compact
 
     let store: HistoryStore
     /// アイテム決定時（Enter / ダブルクリック）の処理。PanelController が設定する
     var onActivate: ((ClipboardItem, _ alternate: Bool) -> Void)?
-    /// 画像編集の開始・終了。キャンバスを確保するためパネルを広げる
-    var onImageEditingChange: ((Bool) -> Void)?
+    /// パネルの高さモード変化（通常 / プレビュー / 画像編集）。PanelController が設定する
+    var onPanelHeightModeChange: ((PanelHeightMode) -> Void)?
     /// カードのドラッグが終わったときの処理。引数はどこかに置かれたかどうか。
     /// PanelController が設定する
     var onDragEnded: ((_ didDrop: Bool) -> Void)?
@@ -80,9 +91,9 @@ final class PanelViewModel: ObservableObject {
     init(store: HistoryStore) {
         self.store = store
 
-        Publishers.CombineLatest3(store.$items, $query, $pinnedOnly)
-            .map { items, query, pinnedOnly in
-                SearchFilter.apply(items, query: query, pinnedOnly: pinnedOnly)
+        Publishers.CombineLatest4(store.$items, $query, $pinnedOnly, $selectedKind)
+            .map { items, query, pinnedOnly, selectedKind in
+                SearchFilter.apply(items, query: query, pinnedOnly: pinnedOnly, kind: selectedKind)
             }
             .sink { [weak self] filtered in
                 self?.visible = filtered
@@ -95,13 +106,56 @@ final class PanelViewModel: ObservableObject {
         visible.first { $0.id == selectedID }
     }
 
+    var selectedIndex: Int? {
+        visible.firstIndex { $0.id == selectedID }
+    }
+
     func panelWillShow() {
-        // 編集中にパネルが閉じた（他アプリをクリックした）場合、その編集は破棄した扱いにする。
-        // 残したままだと、次に開いたときに前回の編集画面が載ったままになる
+        // 編集中やプレビュー中にパネルが閉じた（他アプリをクリックした）場合、
+        // 状態は破棄した扱いにする。残したままだと次に開いたときに前回の画面が載る
         if isEditing { endEditing() }
+        if isPreviewing { isPreviewing = false }
+        lastNotifiedHeightMode = .compact
         query = ""
         pinnedOnly = false
+        selectedKind = nil
         selectedID = visible.first?.id
+        focusToken += 1
+    }
+
+    // MARK: - 種別フィルター
+
+    func cycleKindFilter(reverse: Bool = false) {
+        selectedKind = SearchFilter.nextKind(after: selectedKind, reverse: reverse)
+    }
+
+    func selectKindFilter(_ kind: ItemKind?) {
+        selectedKind = kind
+    }
+
+    // MARK: - クイックプレビュー
+
+    func beginPreview(_ item: ClipboardItem) {
+        guard !isEditing else { return }
+        guard visible.contains(where: { $0.id == item.id }) else { return }
+        selectedID = item.id
+        isPreviewing = true
+        notifyHeightModeIfNeeded()
+    }
+
+    func togglePreview() {
+        guard !isEditing else { return }
+        if isPreviewing {
+            endPreview()
+        } else if let item = selectedItem {
+            beginPreview(item)
+        }
+    }
+
+    func endPreview() {
+        guard isPreviewing else { return }
+        isPreviewing = false
+        notifyHeightModeIfNeeded()
         focusToken += 1
     }
 
@@ -225,10 +279,12 @@ final class PanelViewModel: ObservableObject {
               let text = String(data: data, encoding: .utf8)
         else { return }
 
+        if isPreviewing { isPreviewing = false }
         editingOriginalText = text
         editingText = text
         editingDiscardsDecoration = TextEditRules.discardsDecoration(flavors)
         editingItem = item
+        notifyHeightModeIfNeeded()
     }
 
     func commitEditing() {
@@ -250,10 +306,11 @@ final class PanelViewModel: ObservableObject {
     private func beginImageEditing(_ item: ClipboardItem) {
         guard ImageEditRules.canEdit(kind: item.kind, byteSize: item.byteSize) else { return }
 
+        if isPreviewing { isPreviewing = false }
         let token = UUID()
         imageLoadToken = token
         editingImageItem = item
-        onImageEditingChange?(true)
+        notifyHeightModeIfNeeded()
 
         // 数 MB の PNG を展開する間パネルが固まらないよう、読み込みだけ別スレッドで行う
         let persistence = store.persistence
@@ -439,7 +496,6 @@ final class PanelViewModel: ObservableObject {
     // MARK: - 編集の終了
 
     private func endEditing() {
-        let wasImageEditing = isImageEditing
         editingItem = nil
         editingText = ""
         editingOriginalText = ""
@@ -456,13 +512,25 @@ final class PanelViewModel: ObservableObject {
         imageEditError = nil
         // 読み込み中だった場合、あとから届く結果を捨てさせる
         imageLoadToken = UUID()
-        if wasImageEditing { onImageEditingChange?(false) }
+        notifyHeightModeIfNeeded()
 
         // 編集欄を閉じたあとは検索欄へフォーカスを戻す
         focusToken += 1
     }
 
+    private func notifyHeightModeIfNeeded() {
+        let mode = panelHeightMode
+        guard mode != lastNotifiedHeightMode else { return }
+        lastNotifiedHeightMode = mode
+        onPanelHeightModeChange?(mode)
+    }
+
     private func ensureSelectionValid() {
+        if visible.isEmpty {
+            if isPreviewing { endPreview() }
+            selectedID = nil
+            return
+        }
         if selectedID == nil || !visible.contains(where: { $0.id == selectedID }) {
             selectedID = visible.first?.id
         }

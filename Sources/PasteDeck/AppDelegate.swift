@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController!
     private var panelController: PanelController!
     private var ocrController: OCRController!
+    private var imageSearchIndexer: ImageSearchIndexer!
     private var activityToken: NSObjectProtocol?
     private var retentionTimer: Timer?
 
@@ -27,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         store = HistoryStore(persistence: persistence, policy: RetentionPreferences.load())
+        imageSearchIndexer = ImageSearchIndexer(store: store)
+        imageSearchIndexer.start()
         monitor = ClipboardMonitor(store: store)
         pasteService = PasteService(store: store, monitor: monitor)
 

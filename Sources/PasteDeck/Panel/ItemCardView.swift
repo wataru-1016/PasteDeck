@@ -11,6 +11,15 @@ extension ItemKind {
         }
     }
 
+    var label: String {
+        switch self {
+        case .text: return "テキスト"
+        case .link: return "リンク"
+        case .image: return "画像"
+        case .fileList: return "ファイル"
+        }
+    }
+
     var tint: Color {
         switch self {
         case .text: return .blue
@@ -123,6 +132,15 @@ struct ItemCardView: View {
 
     private var hoverActions: some View {
         HStack(spacing: 6) {
+            Button {
+                viewModel.beginPreview(item)
+            } label: {
+                Image(systemName: "eye")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help("プレビュー（Space / ⌘Y）")
+
             Button {
                 viewModel.togglePin(item)
             } label: {

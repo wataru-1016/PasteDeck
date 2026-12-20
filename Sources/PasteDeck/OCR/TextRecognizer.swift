@@ -20,6 +20,33 @@ enum TextRecognizer {
         return await recognizeLines(image, format: format)
     }
 
+    /// 検索インデックス用の軽量な文字認識。表・JSON の整形や AI 校正は行わず、
+    /// 画面の上から順に読み取った文字列を返す。バックグラウンドスレッドから呼ぶこと。
+    /// 日本語認識のため recognitionLevel は必ず .accurate を使う（.fast は日本語非対応）
+    static func recognizeForSearch(_ image: CGImage) -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["ja-JP", "en-US"]
+        request.usesLanguageCorrection = true
+
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            Log.error("検索用の画像文字認識に失敗しました: \(error)")
+            return ""
+        }
+
+        let observations = request.results ?? []
+        let lines: [OCRLayout.Line] = observations.compactMap { observation in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            return OCRLayout.Line(text: candidate.string, box: observation.boundingBox)
+        }
+        guard !lines.isEmpty else { return "" }
+        let layout = OCRLayout.arrange(lines)
+        return LineJoining.join(layout.lines, paragraphBreaks: layout.paragraphBreaks)
+    }
+
     // MARK: - macOS 26 以降: 文書構造ごと認識する
 
     /// `RecognizeDocumentsRequest` は文字だけでなく「表」などの構造も検出できる。

@@ -10,6 +10,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             topBar
             content
+            bottomHintBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(panelBackground)
@@ -43,20 +44,23 @@ struct PanelView: View {
         }
     }
 
-    /// ⌘E の編集画面。パネル内に重ねる（別ウィンドウにするとパネルが閉じてしまう）
+    /// ⌘E の編集画面とクイックプレビュー。パネル内に重ねる
+    /// （別ウィンドウにするとパネルが閉じてしまう）
     @ViewBuilder
     private var editorOverlay: some View {
         if viewModel.editingItem != nil {
             TextEditorOverlay(viewModel: viewModel)
         } else if viewModel.isImageEditing {
             ImageEditorOverlay(viewModel: viewModel)
+        } else if viewModel.isPreviewing, let item = viewModel.selectedItem {
+            QuickPreviewOverlay(item: item, viewModel: viewModel)
         }
     }
 
     // MARK: - 上部バー
 
     private var topBar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 14) {
             HStack(spacing: 7) {
                 Image(systemName: "square.stack.fill")
                     .foregroundStyle(Color.accentColor)
@@ -67,25 +71,40 @@ struct PanelView: View {
             searchField
 
             HStack(spacing: 7) {
+                kindFilterBar
+                KeycapView(key: "Tab")
+            }
+
+            HStack(spacing: 7) {
                 pinnedFilterChip
-                // 押す前にキーが分かるよう、ボタンのすぐ横にも出す。右端の一覧
-                // （KeyHintsView）は固定幅の検索欄と横幅を取り合って隠れることがあり、
-                // ツールチップはポインタを合わせてからでないと読めない
+                // 押す前にキーが分かるよう、ボタンのすぐ横にも出す。ツールチップは
+                // ポインタを合わせてからでないと読めないため並べておく
                 KeycapView(key: "⇧⌘P")
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
 
             Text("\(viewModel.visible.count) 件")
                 .font(.system(size: 13, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-
-            KeyHintsView(alternatePaste: viewModel.alternatePaste)
+                .fixedSize()
         }
         .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var bottomHintBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+                .opacity(0.4)
+            ScrollView(.horizontal, showsIndicators: false) {
+                KeyHintsView(alternatePaste: viewModel.alternatePaste)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+            }
+        }
     }
 
     private var searchField: some View {
@@ -100,7 +119,7 @@ struct PanelView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .frame(width: 260)
+        .frame(width: 230)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(Color.primary.opacity(0.06))
@@ -109,6 +128,38 @@ struct PanelView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .stroke(searchFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    private var kindFilterBar: some View {
+        HStack(spacing: 2) {
+            kindChip(kind: nil, title: "すべて", tint: .accentColor)
+            ForEach(ItemKind.allCases, id: \.self) { kind in
+                kindChip(kind: kind, title: kind.label, tint: kind.tint)
+            }
+        }
+        .padding(2)
+        .background(
+            Capsule().fill(Color.primary.opacity(0.06))
+        )
+        .help("種別で絞り込み（Tab / ⇧Tab）")
+    }
+
+    private func kindChip(kind: ItemKind?, title: String, tint: Color) -> some View {
+        let isSelected = viewModel.selectedKind == kind
+        return Button {
+            viewModel.selectKindFilter(kind)
+        } label: {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(isSelected ? tint : Color.clear)
+                )
+                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
     }
 
     private var pinnedFilterChip: some View {
@@ -153,8 +204,8 @@ struct PanelView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 4)
-                    .padding(.bottom, 18)
+                    .padding(.top, 2)
+                    .padding(.bottom, 8)
                 }
                 .onChange(of: viewModel.selectedID) {
                     guard let id = viewModel.selectedID else { return }
@@ -167,23 +218,33 @@ struct PanelView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
+        let message = PreviewRules.emptyStateMessage(
+            query: viewModel.query,
+            pinnedOnly: viewModel.pinnedOnly,
+            kind: viewModel.selectedKind
+        )
+        let hasActiveFilter = viewModel.pinnedOnly || viewModel.selectedKind != nil || !viewModel.query.isEmpty
+        return VStack(spacing: 10) {
             Image(systemName: viewModel.query.isEmpty ? "clipboard" : "magnifyingglass")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.quaternary)
-            if viewModel.query.isEmpty {
-                Text(viewModel.pinnedOnly ? "ピン留めした項目はまだありません" : "コピーした内容がここに並びます")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary)
-                if !viewModel.pinnedOnly {
-                    Text("テキスト・リンク・画像・ファイルに対応しています")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+            Text(message.title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.secondary)
+            if let subtitle = message.subtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            if hasActiveFilter {
+                Button("絞り込みを解除") {
+                    viewModel.query = ""
+                    viewModel.pinnedOnly = false
+                    viewModel.selectKindFilter(nil)
                 }
-            } else {
-                Text("「\(viewModel.query)」に一致する履歴はありません")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
