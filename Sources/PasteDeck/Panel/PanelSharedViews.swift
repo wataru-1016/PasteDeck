@@ -108,16 +108,12 @@ struct PinnedFilterChip: View {
             viewModel.pinnedOnly.toggle()
         } label: {
             HStack(spacing: 6) {
-            // 文字を出すときは従来の Label のまま。アイコンだけのときにだけ見せ方を変え、
-            // ほかの表示スタイルの見た目には触れない。アイコンだけにしても、
-            // 読み上げには Label の題（「ピン留め」）がそのまま使われる
-            Group {
-                if showsTitle {
-                    Label("ピン留め", systemImage: "pin.fill")
-                } else {
-                    Label("ピン留め", systemImage: "pin.fill")
-                        .labelStyle(.iconOnly)
-                }
+            // アイコンと文字を HStack の要素として並べ、隣のキー表示と同じく縦の中央で揃える。
+            // Label にすると、アイコンと文字の組が文字の基準線で揃うため、文字が中央より下に寄る。
+            // シークレットモードのチップと同じ組み方にする
+            Image(systemName: "pin.fill")
+            if showsTitle {
+                Text("ピン留め")
             }
             if showsKeyHint {
                 // 絞り込み中はチップが色付きになるので、その上で読める色にする
@@ -143,6 +139,8 @@ struct PinnedFilterChip: View {
                                  : (palette?.secondaryText ?? Color.secondary))
         }
         .buttonStyle(.plain)
+        // アイコンだけのときも、読み上げで何のボタンか分かるようにする
+        .accessibilityLabel("ピン留め")
         // キーの表示だけでは「押すと何が起きるか」までは分からないため、
         // 動作の説明はツールチップに残す
         .help("ピン留めした項目だけを表示（⇧⌘P）")
