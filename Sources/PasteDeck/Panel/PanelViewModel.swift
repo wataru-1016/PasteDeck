@@ -228,11 +228,16 @@ final class PanelViewModel: ObservableObject {
     // MARK: - 種別フィルター
 
     func cycleKindFilter(reverse: Bool = false) {
-        selectedKind = SearchFilter.nextKind(after: selectedKind, reverse: reverse)
+        selectKindFilter(SearchFilter.nextKind(after: selectedKind, reverse: reverse))
     }
 
+    /// 種別を切り替えたら、選択を一覧の先頭へ戻す。前の種別で選んでいた項目が切り替え先にも
+    /// 残っていると選択が途中の行に留まり、切り替えるたびに見る位置が変わってしまうため
     func selectKindFilter(_ kind: ItemKind?) {
+        guard kind != selectedKind else { return }
         selectedKind = kind
+        // `visible` は上の代入の中で（`$selectedKind` の購読が同期で）新しい種別のものに替わっている
+        selectedID = visible.first?.id
     }
 
     // MARK: - クイックプレビュー
