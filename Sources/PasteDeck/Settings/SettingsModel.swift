@@ -30,7 +30,7 @@ final class SettingsModel: ObservableObject {
 
     @Published private(set) var launchesAtLogin = false
     @Published private(set) var panelStyle = PanelStyle.bottomBar
-    @Published private(set) var palettePlacement = PalettePlacement.screenCenter
+    @Published private(set) var palettePlacement = PalettePlacementPreferences.defaultPlacement
     @Published private(set) var isHoldSelectEnabled = true
     @Published private(set) var isDoubleCopyEditEnabled = false
     @Published private(set) var outputFormat = OutputFormat.text

@@ -21,9 +21,11 @@ enum PalettePlacementPreferences {
     /// 保存済みの設定を引き継ぐため、名前は変えない
     private static let key = "panel.compactPalettePlacement"
 
-    /// 設定を変えていない利用者の見た目を変えないよう、既定は従来の画面の中央にする
+    /// 目の移動が少ないので、既定は入力位置を起点にする `cursor`
+    static let defaultPlacement = PalettePlacement.cursor
+
     static func load() -> PalettePlacement {
-        UserDefaults.standard.string(forKey: key).flatMap(PalettePlacement.init(rawValue:)) ?? .screenCenter
+        UserDefaults.standard.string(forKey: key).flatMap(PalettePlacement.init(rawValue:)) ?? defaultPlacement
     }
 
     static func save(_ placement: PalettePlacement) {
