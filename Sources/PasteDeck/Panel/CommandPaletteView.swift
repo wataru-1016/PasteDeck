@@ -1,0 +1,173 @@
+import PasteCore
+import SwiftUI
+
+/// コマンドパレット表示のルートビュー。
+///
+/// 上に検索欄と絞り込み、左に縦リスト、右に選択中の項目の概要を並べる。
+/// 開いた直後から 3 つとも出しておき、検索・⌘1〜⌘9・↑ ↓ と ↩ がそのまま使えるようにする。
+/// 編集画面とクイックプレビュー（拡大プレビュー）は、下端バーと同じくダイアログ全体に重ねる
+struct CommandPaletteView: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 外観（ライト / ダーク）に合わせた配色。値は `PaletteColors` にまとめてある
+    private var colors: PaletteColors { PaletteColors.resolve(colorScheme) }
+
+    private static let cornerRadius: CGFloat = 16
+    /// 左の縦リストの幅。右のプレビューに残りを回す
+    private static let listWidth: CGFloat = 360
+    private static let horizontalPadding: CGFloat = 16
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if viewModel.isTemporaryMode {
+                TemporaryModeBanner(viewModel: viewModel)
+            }
+            if SelectionStatusBar.isVisible(for: viewModel) {
+                SelectionStatusBar(viewModel: viewModel)
+            }
+            horizontalSeparator
+            // 帯が増えた分はここが縮んで吸収する。窓の高さは変えない
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            horizontalSeparator
+            PanelHintBar(viewModel: viewModel)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 色を変えるのはパレットの中身だけ。下の overlay（編集画面・拡大プレビュー）は
+        // 自前の不透明なカードを持つため、ここより外に置いて従来の色のまま描かせる
+        .foregroundStyle(colors.primaryText)
+        .environment(\.paletteColors, colors)
+        .background(background)
+        .overlay(PanelEditorOverlay(viewModel: viewModel))
+        .clipShape(shape)
+        .overlay(
+            shape.stroke(
+                viewModel.isTemporaryMode ? colors.temporaryModeText.opacity(0.7) : colors.frameStroke,
+                lineWidth: viewModel.isTemporaryMode ? 1.5 : 1
+            )
+        )
+        .onChange(of: viewModel.focusToken) { focusSearchField() }
+        // 表示スタイルを替えた直後は、このビューが focusToken の更新より後に作られ
+        // onChange が届かない。作られた時点でも検索欄へフォーカスを入れる
+        .onAppear { focusSearchField() }
+    }
+
+    /// 地の面。ぼかしの上にほぼ不透明の色を重ね、背後が明るいウィンドウでも暗い壁紙でも
+    /// 地の明るさがほとんど変わらないようにする（下端バーの `PanelBackground` は透けたまま）
+    private var background: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Rectangle().fill(colors.background.opacity(colors.backgroundOpacity))
+        }
+    }
+
+    /// 区切り線。システムの `Divider` は透けた地を前提にした薄さのため、地に合わせた色で引く
+    private var horizontalSeparator: some View {
+        Rectangle()
+            .fill(colors.separator)
+            .frame(height: 1)
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+    }
+
+    private func focusSearchField() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            // 編集画面が開いていれば、そちらの入力欄が自分でフォーカスを取る。
+            // スタイルを替えた直後に ⌘C 2 回押しで開いたときなど、ここが後から走ると
+            // 打った文字が裏の検索欄へ入ってしまう
+            guard !viewModel.isEditing else { return }
+            searchFocused = true
+        }
+    }
+
+    // MARK: - 上部（検索と絞り込みの 2 段）
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "square.stack.fill")
+                    .foregroundStyle(colors.accent)
+                PanelSearchField(query: $viewModel.query, focus: $searchFocused, width: nil)
+                VisibleCountLabel(viewModel: viewModel)
+            }
+
+            HStack(spacing: 7) {
+                KindFilterBar(viewModel: viewModel)
+                KeycapView(key: "Tab")
+                PinnedFilterChip(viewModel: viewModel)
+                // 押す前にキーが分かるよう、ボタンのすぐ横にも出す
+                KeycapView(key: "⇧⌘P")
+                Spacer(minLength: 8)
+                TemporaryModeChip(viewModel: viewModel)
+            }
+        }
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: - 縦リストとプレビュー
+
+    @ViewBuilder
+    private var content: some View {
+        if viewModel.visible.isEmpty {
+            PanelEmptyState(viewModel: viewModel)
+        } else {
+            HStack(spacing: 0) {
+                itemList
+                    .frame(width: Self.listWidth)
+                Rectangle()
+                    .fill(colors.separator)
+                    .frame(width: 1)
+                previewPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var itemList: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(spacing: 2) {
+                    // ⌘1〜⌘9 は表示中の並びで数えるため、位置ごと渡す。
+                    // 検索で絞り込むと、絞り込んだ結果の先頭が ⌘1 になる
+                    ForEach(Array(viewModel.visible.enumerated()), id: \.element.id) { index, item in
+                        PaletteItemRow(
+                            item: item,
+                            isSelected: item.id == viewModel.selectedID,
+                            markOrder: viewModel.markOrder(for: item.id),
+                            quickPasteKey: NumberKeyRules.quickPasteLabel(forIndex: index),
+                            viewModel: viewModel
+                        )
+                        .id(item.id)
+                    }
+                }
+                .padding(8)
+            }
+            .onChange(of: viewModel.selectedID) {
+                guard let id = viewModel.selectedID else { return }
+                // 位置を指定しないと、選んだ行が見える最小限だけ動かす
+                withAnimation(.easeOut(duration: 0.12)) {
+                    proxy.scrollTo(id)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var previewPane: some View {
+        if let item = viewModel.selectedItem {
+            PalettePreviewPane(item: item, viewModel: viewModel)
+        } else {
+            Text("項目を選ぶとここに内容が出ます")
+                .font(.caption)
+                .foregroundStyle(colors.secondaryText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}

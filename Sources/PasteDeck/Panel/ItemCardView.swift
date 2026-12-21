@@ -45,18 +45,7 @@ struct ItemCardView: View {
     let quickPasteKey: String?
     @ObservedObject var viewModel: PanelViewModel
 
-    /// ここまで動かしたらドラッグと見なす。小さすぎると、
-    /// 選ぼうとしたクリックの手ぶれでカードが飛び出してしまう
-    private static let dragThreshold: CGFloat = 8
-
     @StateWrapper private var isHovering = false
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        formatter.dateTimeStyle = .named
-        return formatter
-    }()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -86,22 +75,7 @@ struct ItemCardView: View {
         .offset(y: isHovering ? -2 : 0)
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .onHover { isHovering = $0 }
-        .simultaneousGesture(TapGesture().onEnded {
-            if NSEvent.modifierFlags.contains(.command) { viewModel.toggleMark(item) }
-            else { viewModel.select(item) }
-        })
-        .onTapGesture(count: 2) {
-            guard !NSEvent.modifierFlags.contains(.command) else { return }
-            if viewModel.markedIDs.isEmpty { viewModel.activate(item) }
-            else { viewModel.activateSelected(alternate: false) }
-        }
-        // 掴んで Finder などへ直接置けるようにする。AppKit のドラッグセッションを
-        // 自分で始めるため、ここでは「動かし始めた」ことだけを拾う。
-        // 二重に始まらないよう、実際の開始判定は PanelViewModel 側で行う
-        .simultaneousGesture(
-            DragGesture(minimumDistance: Self.dragThreshold)
-                .onChanged { _ in viewModel.beginDrag(item) }
-        )
+        .itemInteractions(item, viewModel: viewModel)
     }
 
     // MARK: - ヘッダー
@@ -134,7 +108,7 @@ struct ItemCardView: View {
             Spacer(minLength: 4)
 
             if isHovering {
-                hoverActions
+                ItemHoverActions(item: item, viewModel: viewModel)
             } else {
                 if item.isPinned {
                     Image(systemName: "pin.fill")
@@ -149,45 +123,6 @@ struct ItemCardView: View {
         .padding(.horizontal, 12)
         .frame(height: 34)
         .background(item.kind.tint.opacity(0.10))
-    }
-
-    private var hoverActions: some View {
-        HStack(spacing: 6) {
-            Button { viewModel.copy(item) } label: {
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help("コピー")
-
-            Button {
-                viewModel.beginPreview(item)
-            } label: {
-                Image(systemName: "eye")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help("プレビュー（Space / ⌘Y）")
-
-            Button {
-                viewModel.togglePin(item)
-            } label: {
-                Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help(item.isPinned ? "ピンを外す" : "ピン留め")
-
-            Button {
-                viewModel.delete(item)
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help("削除")
-        }
-        .foregroundStyle(.secondary)
     }
 
     // MARK: - 本文
@@ -229,28 +164,15 @@ struct ItemCardView: View {
     private var footer: some View {
         HStack {
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(Self.relativeFormatter.localizedString(for: item.createdAt, relativeTo: context.date))
+                Text(ItemDisplay.relativeFormatter.localizedString(for: item.createdAt, relativeTo: context.date))
             }
             Spacer()
-            Text(metaLabel)
+            Text(ItemDisplay.metaLabel(for: item))
         }
         .font(.caption2)
         .foregroundStyle(.tertiary)
         .padding(.horizontal, 12)
         .frame(height: 26)
-    }
-
-    private var metaLabel: String {
-        switch item.kind {
-        case .text:
-            return "\(item.charCount ?? 0) 文字"
-        case .link:
-            return "リンク"
-        case .image:
-            return ByteCountFormatter.string(fromByteCount: Int64(item.byteSize), countStyle: .file)
-        case .fileList:
-            return "\(item.fileURLs?.count ?? 0) ファイル"
-        }
     }
 }
 

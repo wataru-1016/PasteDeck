@@ -20,6 +20,12 @@ final class PanelViewModel: ObservableObject {
     @Published private(set) var isPreviewing = false
     /// インクリメントすると検索フィールドへフォーカスが移る
     @Published var focusToken = 0
+    /// いま表示しているスタイル。開いている間に切り替わると配置と中身が食い違うため、
+    /// `PanelController` が開く直前にだけ更新する
+    @Published private(set) var panelStyle: PanelStyle = .bottomBar
+    /// パネルを開くたびに増える。閉じている間もビューは残るため、同じ項目を選んだまま
+    /// 開き直しても内容（ファイルが残っているかなど）を確かめ直すきっかけに使う
+    @Published private(set) var showToken = 0
 
     /// ⌘E でテキストを編集中のアイテム。nil なら編集していない
     @Published private(set) var editingItem: ClipboardItem?
@@ -187,6 +193,11 @@ final class PanelViewModel: ObservableObject {
 
     func setHoldSelecting(_ selecting: Bool) { isHoldSelecting = selecting }
 
+    func setPanelStyle(_ style: PanelStyle) {
+        guard panelStyle != style else { return }
+        panelStyle = style
+    }
+
     func panelWillShow() {
         isHoldSelecting = false
         clearMarks()
@@ -199,6 +210,7 @@ final class PanelViewModel: ObservableObject {
         pinnedOnly = false
         selectedKind = nil
         selectedID = visible.first?.id
+        showToken += 1
         focusToken += 1
     }
 

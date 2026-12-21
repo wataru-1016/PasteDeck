@@ -93,6 +93,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var maxItemsMenuItems: [NSMenuItem] = []
     private var maxAgeMenuItems: [NSMenuItem] = []
     private var outputFormatMenuItems: [NSMenuItem] = []
+    private var panelStyleMenuItems: [NSMenuItem] = []
 
     init(
         store: HistoryStore,
@@ -248,6 +249,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let settingsMenu = NSMenu()
         settingsMenu.autoenablesItems = false
 
+        settingsMenu.addItem(buildPanelStyleMenuItem())
+
         let shortcutItem = NSMenuItem(
             title: "ショートカットを変更…",
             action: #selector(openShortcutSettings),
@@ -304,6 +307,27 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let formatItem = NSMenuItem(title: "出力形式", action: nil, keyEquivalent: "")
         formatItem.submenu = formatMenu
         return formatItem
+    }
+
+    /// 「表示スタイル」サブメニュー。tag には `PanelStyle.allCases` の位置を入れる
+    private func buildPanelStyleMenuItem() -> NSMenuItem {
+        let styleMenu = NSMenu()
+        styleMenu.autoenablesItems = false
+        panelStyleMenuItems = PanelStyle.allCases.enumerated().map { index, style in
+            let item = NSMenuItem(
+                title: style.title,
+                action: #selector(selectPanelStyle(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = index
+            styleMenu.addItem(item)
+            return item
+        }
+
+        let styleItem = NSMenuItem(title: "表示スタイル", action: nil, keyEquivalent: "")
+        styleItem.submenu = styleMenu
+        return styleItem
     }
 
     private static func title(for format: OutputFormat) -> String {
@@ -368,6 +392,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         holdSelectItem.state = QuickPastePreferences.loadHoldSelectEnabled() ? .on : .off
         doubleCopyItem.state = QuickPastePreferences.loadDoubleCopyEditEnabled() ? .on : .off
+        let panelStyle = PanelStylePreferences.load()
+        for (index, item) in panelStyleMenuItems.enumerated() {
+            item.state = PanelStyle.allCases[index] == panelStyle ? .on : .off
+        }
 
         let excludedCount = excludedAppsSettings.currentCount
         excludedAppsItem.title = excludedCount > 0
@@ -553,6 +581,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func selectOutputFormat(_ sender: NSMenuItem) {
         guard OutputFormat.allCases.indices.contains(sender.tag) else { return }
         OCRPreferences.save(outputFormat: OutputFormat.allCases[sender.tag])
+    }
+
+    /// 開いているパネルの見た目はそのままにし、次に開くときから新しいスタイルにする
+    /// （`PanelController.show()` が開くたびに設定を読む）
+    @objc private func selectPanelStyle(_ sender: NSMenuItem) {
+        guard PanelStyle.allCases.indices.contains(sender.tag) else { return }
+        PanelStylePreferences.save(PanelStyle.allCases[sender.tag])
     }
 
     @objc private func toggleAIPolish() {

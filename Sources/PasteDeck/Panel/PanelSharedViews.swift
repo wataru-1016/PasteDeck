@@ -1,0 +1,433 @@
+import PasteCore
+import SwiftUI
+
+// 下端バーとコマンドパレットの両方で使う部品。
+// 表示スタイルが 2 つあるため、操作や表示を足すときに片方だけ直し忘れないよう、
+// 見た目の配置以外はここへ寄せて共有する
+
+// MARK: - 上部の操作部品
+
+/// 検索欄。フォーカスの持ち主はルートビュー側（`focusToken` で入れ直すため）
+struct PanelSearchField: View {
+    @Binding var query: String
+    let focus: FocusState<Bool>.Binding
+    /// nil なら与えられた幅いっぱいに広げる
+    let width: CGFloat?
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+            TextField("検索…", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary))
+                .focused(focus)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : nil)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(palette?.searchFill ?? Color.primary.opacity(0.06))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(strokeColor, lineWidth: 1)
+        )
+    }
+
+    private var strokeColor: Color {
+        if focus.wrappedValue { return (palette?.accent ?? Color.accentColor).opacity(0.6) }
+        return palette?.searchStroke ?? Color.primary.opacity(0.08)
+    }
+}
+
+/// 種別フィルター（すべて / テキスト / リンク / 画像 / ファイル）
+struct KindFilterBar: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        HStack(spacing: 2) {
+            kindChip(kind: nil, title: "すべて", tint: palette?.accent ?? .accentColor)
+            ForEach(ItemKind.allCases, id: \.self) { kind in
+                kindChip(kind: kind, title: kind.label, tint: palette?.tint(for: kind) ?? kind.tint)
+            }
+        }
+        .padding(2)
+        .background(
+            Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06))
+        )
+        .help("種別で絞り込み（Tab / ⇧Tab）")
+    }
+
+    private func kindChip(kind: ItemKind?, title: String, tint: Color) -> some View {
+        let isSelected = viewModel.selectedKind == kind
+        return Button {
+            viewModel.selectKindFilter(kind)
+        } label: {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(isSelected ? tint : Color.clear)
+                )
+                .foregroundStyle(isSelected ? (palette?.onTintText ?? Color.white) : (palette?.secondaryText ?? Color.secondary))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+}
+
+/// ピン留めした項目だけに絞り込むチップ
+struct PinnedFilterChip: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        Button {
+            viewModel.pinnedOnly.toggle()
+        } label: {
+            Label("ピン留め", systemImage: "pin.fill")
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule().fill(viewModel.pinnedOnly
+                                   ? (palette?.accent ?? Color.accentColor)
+                                   : (palette?.controlFill ?? Color.primary.opacity(0.06)))
+                )
+                .foregroundStyle(viewModel.pinnedOnly
+                                 ? (palette?.onTintText ?? Color.white)
+                                 : (palette?.secondaryText ?? Color.secondary))
+        }
+        .buttonStyle(.plain)
+        // 横のキーキャップだけでは「押すと何が起きるか」までは分からないため、
+        // 動作の説明はツールチップに残す
+        .help("ピン留めした項目だけを表示（⇧⌘P）")
+    }
+}
+
+/// 一時履歴モードの切り替えチップ
+struct TemporaryModeChip: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        Button {
+            viewModel.toggleTemporaryMode()
+        } label: {
+            if viewModel.isTemporaryMode {
+                Label("一時履歴", systemImage: "eye.slash.fill")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(palette?.temporaryModeText ?? Color.purple))
+                    .foregroundStyle(palette?.onTintText ?? Color.white)
+            } else {
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 11, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06)))
+                    .foregroundStyle(palette?.secondaryText ?? Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(viewModel.isTemporaryMode ? "一時履歴モードを終了して通常履歴に戻す" : "一時履歴モードを開始（通常履歴を隠してメモリ上だけに残す）")
+    }
+}
+
+/// 表示中の件数
+struct VisibleCountLabel: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        Text("\(viewModel.visible.count) 件")
+            .font(.system(size: 13, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+            .fixedSize()
+    }
+}
+
+// MARK: - 帯
+
+/// 一時履歴モード中であることを知らせる帯
+struct TemporaryModeBanner: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye.slash.fill")
+                .font(.system(size: 10, weight: .semibold))
+            Text("一時履歴モード中 — 普段の履歴は隠されています（終了時に一時履歴を破棄）")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("通常履歴に戻す") {
+                viewModel.toggleTemporaryMode()
+            }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(palette?.controlFill ?? Color.white.opacity(0.18)))
+        }
+        .foregroundStyle(palette?.temporaryModeText ?? Color.purple)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 4)
+        .background(palette?.temporaryModeFill ?? Color.purple.opacity(0.14))
+    }
+}
+
+/// 複数選択の件数と、まとめ操作の結果を出す帯
+struct SelectionStatusBar: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    /// 出すべき内容があるか。ルートビューが帯ごと出し入れするのに使う
+    static func isVisible(for viewModel: PanelViewModel) -> Bool {
+        !viewModel.markedIDs.isEmpty || viewModel.actionFeedback != nil
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let feedback = viewModel.actionFeedback {
+                Text(feedback)
+            } else {
+                let sequential = { if case .sequential = viewModel.markedPlan { return true }; return false }()
+                Text(sequential
+                     ? "\(viewModel.markedIDs.count) 件選択中（↩ 順番に貼り付け / esc 解除）"
+                     : "\(viewModel.markedIDs.count) 件選択中（↩ まとめて貼り付け / ⌘C コピー / esc 解除）")
+            }
+            Spacer(minLength: 4)
+            Button("解除") { viewModel.clearMarks() }.buttonStyle(.plain)
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 3)
+        .background(palette?.selectionBarFill ?? Color.accentColor.opacity(0.10))
+    }
+}
+
+/// 下端のキーヒント。片手ホールド選択の間は離し方の案内に替える
+struct PanelHintBar: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // コマンドパレットは地に合わせた色の区切り線を自前で引くため、ここでは出さない
+            if palette == nil {
+                Divider()
+                    .opacity(0.4)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                Group {
+                    if viewModel.isHoldSelecting {
+                        Text("修飾キーを離して貼り付け　esc 中止")
+                            .font(.system(size: 12, weight: .medium))
+                    } else {
+                        KeyHintsView(alternatePaste: viewModel.alternatePaste, style: viewModel.panelStyle)
+                    }
+                }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+}
+
+// MARK: - 空の状態と重ねる画面
+
+/// 表示できる履歴が無いときの案内
+struct PanelEmptyState: View {
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        let message = PreviewRules.emptyStateMessage(
+            query: viewModel.query,
+            pinnedOnly: viewModel.pinnedOnly,
+            kind: viewModel.selectedKind,
+            isTemporaryMode: viewModel.isTemporaryMode
+        )
+        let hasActiveFilter = viewModel.pinnedOnly || viewModel.selectedKind != nil || !viewModel.query.isEmpty
+        let iconName: String = {
+            if !viewModel.query.isEmpty { return "magnifyingglass" }
+            return viewModel.isTemporaryMode ? "eye.slash" : "clipboard"
+        }()
+        return VStack(spacing: 10) {
+            Image(systemName: iconName)
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(paletteStyle(palette?.secondaryText, else: .quaternary))
+            Text(message.title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+            if let subtitle = message.subtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(paletteStyle(palette?.secondaryText, else: .tertiary))
+            }
+            if hasActiveFilter {
+                Button("絞り込みを解除") {
+                    viewModel.query = ""
+                    viewModel.pinnedOnly = false
+                    viewModel.selectKindFilter(nil)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// ⌘E の編集画面とクイックプレビュー。パネル全体に重ねる
+/// （別ウィンドウにするとパネルが閉じてしまう）
+struct PanelEditorOverlay: View {
+    @ObservedObject var viewModel: PanelViewModel
+
+    var body: some View {
+        if viewModel.editingItem != nil {
+            TextEditorOverlay(viewModel: viewModel)
+        } else if viewModel.isImageEditing {
+            ImageEditorOverlay(viewModel: viewModel)
+        } else if viewModel.isPreviewing, let item = viewModel.selectedItem {
+            QuickPreviewOverlay(item: item, viewModel: viewModel)
+        }
+    }
+}
+
+/// パネルの地の面
+struct PanelBackground: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            LinearGradient(
+                colors: [Color.white.opacity(0.05), .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+
+// MARK: - 履歴 1 件分の操作
+
+/// ポインタを合わせたときに出す操作ボタン（コピー・プレビュー・ピン・削除）
+struct ItemHoverActions: View {
+    let item: ClipboardItem
+    @ObservedObject var viewModel: PanelViewModel
+    @Environment(\.paletteColors) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { viewModel.copy(item) } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help("コピー")
+
+            Button {
+                viewModel.beginPreview(item)
+            } label: {
+                Image(systemName: "eye")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help("プレビュー（Space / ⌘Y）")
+
+            Button {
+                viewModel.togglePin(item)
+            } label: {
+                Image(systemName: item.isPinned ? "pin.slash" : "pin")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help(item.isPinned ? "ピンを外す" : "ピン留め")
+
+            Button {
+                viewModel.delete(item)
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help("削除")
+        }
+        .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+    }
+}
+
+/// カードと行に共通のマウス操作（クリックで選択、⌘クリックで複数選択、
+/// ダブルクリックで貼り付け、掴んでドラッグで書き出し）
+private struct ItemInteractions: ViewModifier {
+    /// ここまで動かしたらドラッグと見なす。小さすぎると、
+    /// 選ぼうとしたクリックの手ぶれで項目が飛び出してしまう
+    private static let dragThreshold: CGFloat = 8
+
+    let item: ClipboardItem
+    let viewModel: PanelViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(TapGesture().onEnded {
+                if NSEvent.modifierFlags.contains(.command) { viewModel.toggleMark(item) }
+                else { viewModel.select(item) }
+            })
+            .onTapGesture(count: 2) {
+                guard !NSEvent.modifierFlags.contains(.command) else { return }
+                if viewModel.markedIDs.isEmpty { viewModel.activate(item) }
+                else { viewModel.activateSelected(alternate: false) }
+            }
+            // 掴んで Finder などへ直接置けるようにする。AppKit のドラッグセッションを
+            // 自分で始めるため、ここでは「動かし始めた」ことだけを拾う。
+            // 二重に始まらないよう、実際の開始判定は PanelViewModel 側で行う
+            .simultaneousGesture(
+                DragGesture(minimumDistance: Self.dragThreshold)
+                    .onChanged { _ in viewModel.beginDrag(item) }
+            )
+    }
+}
+
+extension View {
+    func itemInteractions(_ item: ClipboardItem, viewModel: PanelViewModel) -> some View {
+        modifier(ItemInteractions(item: item, viewModel: viewModel))
+    }
+}
+
+/// 履歴 1 件分の表記（経過時間・大きさ）。カードと行で同じ言い方にそろえる
+enum ItemDisplay {
+    static let relativeFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        formatter.dateTimeStyle = .named
+        return formatter
+    }()
+
+    static func metaLabel(for item: ClipboardItem) -> String {
+        switch item.kind {
+        case .text:
+            return "\(item.charCount ?? 0) 文字"
+        case .link:
+            return "リンク"
+        case .image:
+            return ByteCountFormatter.string(fromByteCount: Int64(item.byteSize), countStyle: .file)
+        case .fileList:
+            return "\(item.fileURLs?.count ?? 0) ファイル"
+        }
+    }
+}
