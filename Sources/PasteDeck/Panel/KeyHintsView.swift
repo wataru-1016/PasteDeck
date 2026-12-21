@@ -1,13 +1,17 @@
 import PasteCore
 import SwiftUI
 
-/// 上部バー右端に並ぶキーボードショートカットの一覧。
+/// パネル下端に並ぶキーボードショートカットの一覧。
 ///
 /// キーと説明を 1 本のテキストで繋げると `⇧↩ プレーン ⌘P ピン` のように記号と語が
 /// 地続きになって読み取りづらいため、キーだけキーキャップ風のチップに分けている。
 struct KeyHintsView: View {
     /// ⇧↩ の意味は選んでいるアイテムで変わるため、外から受け取る
     let alternatePaste: AlternatePaste
+    /// 選択を動かす矢印と Space の役割は表示スタイルで変わるため、外から受け取る
+    let style: PanelStyle
+
+    @Environment(\.paletteColors) private var palette
 
     private static let keyFontSize: Double = 12
     private static let labelFontSize: Double = 12
@@ -15,6 +19,8 @@ struct KeyHintsView: View {
     /// どのキーがどの動作に対応しているかが間隔だけで読み取れるようにする
     private static let groupSpacing: Double = 16
     private static let itemSpacing: Double = 6
+    /// コマンドパレットで 2 段に折り返したときの段の間隔
+    private static let rowSpacing: Double = 6
 
     private struct KeyHint: Identifiable {
         let key: String
@@ -26,11 +32,12 @@ struct KeyHintsView: View {
     /// キーと動作の対応。`PanelController.handleKey(_:)` の分岐と一致させる
     private var hints: [KeyHint] {
         [
+            KeyHint(key: style.moveKeysLabel, label: "選択"),
             KeyHint(key: "↩", label: "貼り付け"),
             KeyHint(key: "⇧↩", label: Self.label(for: alternatePaste)),
             KeyHint(key: "⌘C / ⌥↩", label: "コピー"),
             KeyHint(key: "⌘D", label: "複数選択"),
-            KeyHint(key: "Space", label: "プレビュー"),
+            KeyHint(key: "Space", label: Self.previewLabel(for: style)),
             KeyHint(key: "⌘1〜9", label: "番号で貼り付け"),
             KeyHint(key: "⌘E", label: "編集"),
             KeyHint(key: "⌘R", label: "文字を読む"),
@@ -49,19 +56,42 @@ struct KeyHintsView: View {
         }
     }
 
+    /// 右ペインで常に概要を見せているスタイルでは、Space はそれを広げる「拡大」になる。
+    /// 右ペインの無いスタイル（下端バー・コンパクトパレット）では、そのまま「プレビュー」
+    private static func previewLabel(for style: PanelStyle) -> String {
+        style.showsPreviewPane ? "拡大" : "プレビュー"
+    }
+
     var body: some View {
-        HStack(spacing: Self.groupSpacing) {
-            ForEach(hints) { hint in
-                HStack(spacing: Self.itemSpacing) {
-                    KeycapView(key: hint.key, fontSize: Self.keyFontSize)
-                    Text(hint.label)
-                        .font(.system(size: Self.labelFontSize))
-                        .foregroundStyle(.secondary)
+        Group {
+            if style.isFloatingDialog {
+                // パレットの幅（840pt）では 1 行に並べると後ろの組が見切れ、
+                // スクロールの目印も出ないため続きに気づけない。半分ずつ 2 段に折り返す
+                // （コンパクトパレットはキーヒント自体を出さない）
+                let half = (hints.count + 1) / 2
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    hintRow(Array(hints.prefix(half)))
+                    hintRow(Array(hints.dropFirst(half)))
                 }
+            } else {
+                hintRow(hints)
             }
         }
         .lineLimit(1)
         // 検索フィールドが固定幅のため、余白の取り合いで潰れないよう理想サイズを保つ
         .fixedSize()
+    }
+
+    private func hintRow(_ rowHints: [KeyHint]) -> some View {
+        HStack(spacing: Self.groupSpacing) {
+            ForEach(rowHints) { hint in
+                HStack(spacing: Self.itemSpacing) {
+                    KeycapView(key: hint.key, fontSize: Self.keyFontSize)
+                    Text(hint.label)
+                        .font(.system(size: Self.labelFontSize))
+                        .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+                }
+            }
+        }
     }
 }

@@ -8,15 +8,18 @@ struct KeycapView: View {
     /// `⌘⌫` のような 2 文字のキーと `↩` のような 1 文字のキーで大きさが揃うようにする下限幅
     var minWidth: Double = 27
 
+    /// コマンドパレットの中では、地に対して比を確かめた色に替える（下端バーと設定画面は従来どおり）
+    @Environment(\.paletteColors) private var palette
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: fontSize * 0.42, style: .continuous)
         return Text(key)
             .font(.system(size: fontSize, weight: .semibold))
-            .foregroundStyle(.primary.opacity(0.8))
+            .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary.opacity(0.8)))
             .padding(.horizontal, fontSize * 0.58)
             .padding(.vertical, fontSize * 0.25)
             .frame(minWidth: minWidth)
-            .background(shape.fill(Color.primary.opacity(0.09)))
-            .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 1))
+            .background(shape.fill(palette?.keycapFill ?? Color.primary.opacity(0.09)))
+            .overlay(shape.stroke(palette?.keycapStroke ?? Color.primary.opacity(0.14), lineWidth: 1))
     }
 }

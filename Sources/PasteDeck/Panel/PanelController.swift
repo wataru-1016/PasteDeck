@@ -8,7 +8,9 @@ private final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// 画面下からスライドインする履歴パネルの表示・非表示とキーボード操作を管理する。
+/// 履歴パネルの表示・非表示とキーボード操作を管理する。
+/// 表示スタイルは 3 つあり、下端バーは画面下からスライドイン、コマンドパレット
+/// （通常とコンパクト）は画面中央やや上にフェードインする。どれも同じ窓と ViewModel を使い回す。
 /// .nonactivatingPanel を使い、前面アプリをアクティブなまま保つのが貼り付けの要。
 final class PanelController: NSObject, NSWindowDelegate {
     private static let panelHeight: CGFloat = 340
@@ -34,7 +36,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static let significantModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
 
     private let panel: KeyablePanel
-    private let hostingView: NSHostingView<PanelView>
+    private let hostingView: NSHostingView<PanelRootView>
     let viewModel: PanelViewModel
     private var keyMonitor: Any?
     private var holdEventMonitor: Any?
@@ -43,8 +45,16 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var holdRequiredModifiers: HotkeyShortcut.Modifiers = []
     private(set) var isShown = false
     private var isAnimatingOut = false
-    /// いま中身に与えている高さ。画像編集の間だけ `editingPanelHeight` になる
+    /// いま中身に与えている高さ。画像編集の間だけ `editingPanelHeight` になる（下端バー用）
     private var contentHeight = PanelController.panelHeight
+    /// 表示中のスタイル。開くときに設定から読み、閉じるまで変えない。
+    /// 開いている間に切り替えると、窓の置き方と中身の並びが食い違うため
+    private var activeStyle: PanelStyle = .bottomBar
+    /// コマンドパレットを開いたときの枠。画像編集で広げたあと、ここへ戻す
+    private var paletteBaseFrame: NSRect = .zero
+    /// コンパクトパレットで、拡大プレビューとテキスト編集の間だけ広げる枠
+    /// （通常のコマンドパレットと同じ大きさ）。開いたときと同じ画面から計算して覚えておく
+    private var paletteExpandedFrame: NSRect = .zero
 
     /// 貼り付け実行時の処理。AppDelegate が設定する
     var onPaste: ((ClipboardItem, _ alternate: Bool) -> Void)?
@@ -54,7 +64,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     init(viewModel: PanelViewModel) {
         self.viewModel = viewModel
-        self.hostingView = NSHostingView(rootView: PanelView(viewModel: viewModel))
+        self.hostingView = NSHostingView(rootView: PanelRootView(viewModel: viewModel))
         self.panel = KeyablePanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -205,9 +215,38 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func show() {
         guard !isShown, !isAnimatingOut else { return }
-        guard let screen = screenWithMouse() else { return }
 
-        let visibleFrame = screen.visibleFrame
+        // メニューで切り替えた設定は、次に開くときから効かせる
+        let style = PanelStylePreferences.load()
+        // 入力位置は、パネルがキーウィンドウになる前（前面のアプリにフォーカスがある間）に調べる
+        let anchor = style.supportsCursorPlacement && PalettePlacementPreferences.load() == .cursor
+            ? cursorAnchor()
+            : nil
+        guard let screen = anchor?.screen ?? screenWithMouse() else { return }
+
+        activeStyle = style
+        viewModel.setPanelStyle(activeStyle)
+        switch activeStyle {
+        case .bottomBar:
+            showBottomBar(in: screen.visibleFrame)
+        case .commandPalette, .compactPalette:
+            showPalette(in: screen.visibleFrame, anchor: anchor?.rect)
+        }
+    }
+
+    /// カーソル位置を起点に開くときの起点と、その起点がある画面。
+    /// 入力位置（キャレット、分からなければ入力欄の枠）が分かればそれを、
+    /// 分からなければマウスポインタの位置を使う
+    private func cursorAnchor() -> (rect: NSRect, screen: NSScreen)? {
+        if let caret = CaretLocator.inputAnchorRect(),
+           let screen = Self.screen(containing: NSPoint(x: caret.minX, y: caret.midY)) {
+            return (caret, screen)
+        }
+        guard let screen = screenWithMouse() else { return nil }
+        return (NSRect(origin: NSEvent.mouseLocation, size: .zero), screen)
+    }
+
+    private func showBottomBar(in visibleFrame: NSRect) {
         let endFrame = NSRect(
             x: visibleFrame.minX,
             y: visibleFrame.minY,
@@ -224,11 +263,44 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         contentHeight = Self.panelHeight
         viewModel.panelWillShow()
+        // コマンドパレットを閉じたあとの状態が残っていても、ここで下端バー用に戻す
+        panel.alphaValue = 1
         panel.setFrame(startFrame, display: false)
+        hostingView.autoresizingMask = [.width, .minYMargin]
         pinContentToTop()
         panel.makeKeyAndOrderFront(nil)
         isShown = true
         animate(to: endFrame, duration: Self.showDuration)
+    }
+
+    /// コマンドパレットは画面の中ほどに浮かぶため、スライドではなくその場でフェードインする。
+    /// 枠は最初から最終の位置に置くので、隣の画面へ映り込むことはない。
+    /// コンパクトパレットも同じ開き方で、枠だけが小さい
+    /// `anchor` があるとき（コンパクトパレットで「カーソル位置」を選んでいるとき）は、そこを起点に置く
+    private func showPalette(in visibleFrame: NSRect, anchor: NSRect?) {
+        let frame: NSRect
+        if let anchor {
+            frame = PanelLayout.compactPaletteFrame(anchoredTo: anchor, in: visibleFrame)
+            paletteExpandedFrame = PanelLayout.paletteExpandedFrame(around: frame, in: visibleFrame)
+        } else {
+            paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame)
+            frame = activeStyle.expandsForOverlays
+                ? PanelLayout.compactPaletteFrame(in: visibleFrame)
+                : paletteExpandedFrame
+        }
+        paletteBaseFrame = frame
+
+        viewModel.panelWillShow()
+        panel.alphaValue = 0
+        panel.setFrame(frame, display: false)
+        fillContent()
+        panel.makeKeyAndOrderFront(nil)
+        isShown = true
+        fade(to: 1, duration: Self.showDuration) { [weak self] in
+            // 窓の影は中身の形から作られる。前面に出した時点ではまだ中身が描かれて
+            // いないことがあるため、出しきったところで描き直させる
+            self?.panel.invalidateShadow()
+        }
     }
 
     func hide(completion: (() -> Void)? = nil) {
@@ -240,13 +312,21 @@ final class PanelController: NSObject, NSWindowDelegate {
         isAnimatingOut = true
         isShown = false
 
-        // show() と同じ理由で、画面外へ動かす代わりに高さを畳んで消す
-        var downFrame = panel.frame
-        downFrame.size.height = Self.collapsedHeight
-        animate(to: downFrame, duration: Self.hideDuration) { [weak self] in
+        // 窓を下ろしてから completion を呼ぶ。貼り付け（⌘V の合成）や画面の読み取りは、
+        // パネルが前面から消えていることを前提にしている
+        let finish: () -> Void = { [weak self] in
             self?.panel.orderOut(nil)
             self?.isAnimatingOut = false
             completion?()
+        }
+        switch activeStyle {
+        case .bottomBar:
+            // show() と同じ理由で、画面外へ動かす代わりに高さを畳んで消す
+            var downFrame = panel.frame
+            downFrame.size.height = Self.collapsedHeight
+            animate(to: downFrame, duration: Self.hideDuration, completion: finish)
+        case .commandPalette, .compactPalette:
+            fade(to: 0, duration: Self.hideDuration, completion: finish)
         }
     }
 
@@ -289,7 +369,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             stopHoldSession()
         }
         // 日本語入力の変換中はすべてのキーを IME へ渡す。↩ は変換の確定、← → は
-        // 変換範囲の調整、esc は変換の取り消しに使われるため、ここで奪うと検索が打てない
+        // 変換範囲の調整、↑ ↓ は候補の選択、esc は変換の取り消しに使われるため、
+        // ここで奪うと検索が打てない（コマンドパレットの ↑ ↓ もこの判定より後で扱う）
         if isComposingText { return event }
 
         let modifiers = event.modifierFlags.intersection(Self.significantModifiers)
@@ -299,6 +380,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         if viewModel.isPreviewing {
             return handlePreviewKey(event, modifiers: modifiers)
+        }
+        // 選択の移動は、横に並ぶ下端バーが ← →、縦に並ぶパレット（通常・コンパクト）が ↑ ↓。
+        // 使わないほうの矢印は検索欄へ通し、カーソル移動に使えるようにする
+        if let delta = PanelLayout.selectionDelta(forKeyCode: event.keyCode, style: activeStyle) {
+            viewModel.moveSelection(delta)
+            return nil
         }
 
         switch event.keyCode {
@@ -321,12 +408,6 @@ final class PanelController: NSObject, NSWindowDelegate {
             return nil
         case 16 where modifiers == .command:  // ⌘Y
             viewModel.togglePreview()
-            return nil
-        case 123:  // ←
-            viewModel.moveSelection(-1)
-            return nil
-        case 124:  // →
-            viewModel.moveSelection(1)
             return nil
         case 36, 76:  // return / keypad enter
             if modifiers == .option || modifiers == [.option, .shift] {
@@ -378,6 +459,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         _ event: NSEvent,
         modifiers: NSEvent.ModifierFlags
     ) -> NSEvent? {
+        // 前後の項目への切り替え。向きは一覧の並びと同じにする
+        if let delta = PanelLayout.selectionDelta(forKeyCode: event.keyCode, style: activeStyle) {
+            viewModel.moveSelection(delta)
+            return nil
+        }
+
         switch event.keyCode {
         case 53:  // esc
             viewModel.endPreview()
@@ -387,12 +474,6 @@ final class PanelController: NSObject, NSWindowDelegate {
             return nil
         case 16 where modifiers == .command:  // ⌘Y
             viewModel.endPreview()
-            return nil
-        case 123:  // ←
-            viewModel.moveSelection(-1)
-            return nil
-        case 124:  // →
-            viewModel.moveSelection(1)
             return nil
         case 36, 76:  // return / keypad enter
             if modifiers == .option || modifiers == [.option, .shift] {
@@ -555,7 +636,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// 高さモードに応じたパネルの高さ。画面をはみ出さない範囲で計算する
     private static func height(for mode: PanelHeightMode, inside visibleFrame: NSRect) -> CGFloat {
         switch mode {
-        case .compact:
+        case .compact, .textEditing:
+            // テキスト編集は従来どおり、通常の高さのまま重ねる
             return panelHeight
         case .preview:
             let preferred = max(visibleFrame.height * previewHeightRatio, minPreviewPanelHeight)
@@ -566,12 +648,22 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// プレビューや画像編集の間だけパネルの高さを広げる。
+    /// プレビューや画像編集の間だけパネルを広げる。広げ方は表示スタイルで変わる
+    private func setHeightMode(_ mode: PanelHeightMode) {
+        guard isShown, !isAnimatingOut else { return }
+        switch activeStyle {
+        case .bottomBar:
+            setBottomBarHeight(for: mode)
+        case .commandPalette, .compactPalette:
+            setPaletteSize(for: mode)
+        }
+    }
+
+    /// 下端バーは高さだけを変える。
     ///
     /// 高さが変わる間は中身を窓へ張り付ける（`.height`）。上端固定（`.minYMargin`）の
     /// ままだと、伸びた分がそのまま中身の下の空白として残ってしまう
-    private func setHeightMode(_ mode: PanelHeightMode) {
-        guard isShown, !isAnimatingOut else { return }
+    private func setBottomBarHeight(for mode: PanelHeightMode) {
         guard let screen = panel.screen ?? screenWithMouse() else { return }
 
         let height = Self.height(for: mode, inside: screen.visibleFrame)
@@ -592,6 +684,47 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// コマンドパレットは画像編集の間だけ大きくし、終わったら開いたときの枠へ戻す。
+    /// 道具 10 個とキャンバスは元の大きさに収まらないため。
+    /// 拡大プレビュー（Space / ⌘Y）とテキスト編集は、通常のパレットでは元の大きさのまま
+    /// ダイアログ全体に重ねる。コンパクトパレットは小さすぎて読めないため、その間だけ
+    /// 通常のパレットの大きさへ広げる（上端はそろえてあるので、下と左右にだけ広がる）
+    private func setPaletteSize(for mode: PanelHeightMode) {
+        let target: NSRect
+        switch mode {
+        case .imageEditing:
+            guard let screen = panel.screen ?? screenWithMouse() else { return }
+            target = PanelLayout.paletteEditingFrame(in: screen.visibleFrame)
+        case .preview, .textEditing:
+            target = activeStyle.expandsForOverlays ? paletteExpandedFrame : paletteBaseFrame
+        case .compact:
+            target = paletteBaseFrame
+        }
+        guard target != panel.frame else { return }
+
+        // 中身は常に窓いっぱいに張ってあるので、枠を動かすだけで追従する
+        animate(to: target, duration: Self.resizeDuration) { [weak self] in
+            // 角丸の外形が変わるため、窓の影を描き直させる
+            self?.panel.invalidateShadow()
+        }
+    }
+
+    /// 中身を窓いっぱいに張る（コマンドパレット用）。下端バーの上端固定とは違い、
+    /// 窓の大きさが変わっても中身がそのまま追従する
+    private func fillContent() {
+        guard let container = panel.contentView else { return }
+        hostingView.autoresizingMask = [.width, .height]
+        hostingView.frame = container.bounds
+    }
+
+    private func fade(to alpha: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = alpha
+        }, completionHandler: completion)
+    }
+
     private func animate(to frame: NSRect, duration: TimeInterval, completion: (() -> Void)? = nil) {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = duration
@@ -601,7 +734,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func screenWithMouse() -> NSScreen? {
-        let mouseLocation = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(mouseLocation, $0.frame, false) } ?? NSScreen.main
+        Self.screen(containing: NSEvent.mouseLocation) ?? NSScreen.main
+    }
+
+    private static func screen(containing point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
     }
 }

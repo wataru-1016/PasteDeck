@@ -1,0 +1,194 @@
+import AppKit
+
+/// 表示スタイルごとの窓の置き場所と、選択を動かすキーの割り当て。
+/// どれも画面の情報を受け取って結果を返すだけの計算にしてある
+enum PanelLayout {
+    /// コマンドパレットの基本の大きさ。左に 9 行（⌘1〜⌘9）と 2 段のキーヒントが収まり、
+    /// 右のプレビューにも十分な幅が残る大きさにする
+    static let paletteSize = CGSize(width: 840, height: 600)
+    /// 画面の上端からパレットの上端までの距離（画面の高さに対する割合）。
+    /// 真ん中より少し上に置き、視線を大きく動かさずに済むようにする
+    static let paletteTopInsetRatio: CGFloat = 0.14
+    /// 画面の端との間に必ず空ける余白。影が隣の画面へ写り込まないようにする
+    static let screenMargin: CGFloat = 16
+    /// 画像編集中のパレットの幅の上限。編集画面のカード（`ImageEditorOverlay` の
+    /// 最大 1440pt）と、その周りの余白 20pt ずつが収まる幅にする。
+    /// これより狭い画面では、下端バーの画像編集と同じく画面の幅いっぱいまで使う
+    /// （道具・色・リサイズ欄が 1 行に並ぶため、幅を割合で削ると窮屈になる）
+    static let maxPaletteEditingWidth: CGFloat = 1480
+    /// 画像編集中のパレットの高さ。画面に対する割合で広げ、低い画面でも下限までは確保しようとする
+    static let paletteEditingHeightRatio: CGFloat = 0.88
+    static let minPaletteEditingHeight: CGFloat = 720
+
+    /// パレットの縦リストの行間と、リストの周りの余白
+    static let paletteRowSpacing: CGFloat = 2
+    static let paletteListPadding: CGFloat = 8
+
+    /// コンパクトパレットの幅。上部 2 段目（種別チップと、右端のピン・一時履歴のチップ（どちらも
+    /// アイコンだけ））が収まる範囲で詰める。2 段目の中身は、実機のスクリーンショットで測ると
+    /// 約 338pt。これに上部の左右の余白（`compactHeaderHorizontalPadding` × 2 = 24pt）を足した
+    /// 362pt が窓に必要な幅で、2pt の余裕を持たせる。
+    /// 窓がこれより狭いと、中身が窓の左右へはみ出して切れ、角丸が欠けて見える
+    /// （360pt のときに左右 5pt ずつ切れていた）。一時履歴モード中もチップはアイコンだけの
+    /// ままにして、段が窓からはみ出さないようにする。
+    /// 一時履歴モードの帯と複数選択の帯は、この幅では短い文に替える（`TemporaryModeBanner` /
+    /// `SelectionStatusBar` の `isCompact`）
+    static let compactPaletteWidth: CGFloat = 364
+    /// コンパクトパレットの上部の左右の余白。通常のパレット（16pt）より詰める
+    static let compactHeaderHorizontalPadding: CGFloat = 12
+    /// コンパクトパレットで一度に見せる行の数
+    static let compactListRowCount = 5
+    /// コンパクトパレットの上部（検索欄と絞り込みの 2 段）の高さ。中身はおよそ 85pt
+    /// （上の余白 14 + 検索欄の段 28 + 段の間 8 + チップの段 25 + 下の余白 10）。
+    /// 窓の高さをこの値から計算するため、コンパクトでは上部をこの高さに固定する
+    static let compactHeaderHeight: CGFloat = 88
+    /// 区切り線の太さ
+    static let paletteSeparatorThickness: CGFloat = 1
+    /// カーソル位置を起点に開くとき、起点（入力位置やマウスポインタ）とパレットの間に空ける距離
+    static let cursorAnchorGap: CGFloat = 6
+
+    private static let leftArrowKeyCode: UInt16 = 123
+    private static let rightArrowKeyCode: UInt16 = 124
+    private static let downArrowKeyCode: UInt16 = 125
+    private static let upArrowKeyCode: UInt16 = 126
+
+    /// 開いたときのパレットの枠。マウスのある画面の `visibleFrame` の中だけに置き、
+    /// 他の画面へはみ出さない
+    static func paletteFrame(in visibleFrame: NSRect) -> NSRect {
+        let size = fittedSize(paletteSize, in: visibleFrame)
+        let top = visibleFrame.maxY - visibleFrame.height * paletteTopInsetRatio
+        let proposed = NSRect(
+            x: visibleFrame.midX - size.width / 2,
+            y: top - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// コンパクトパレットのリストの高さ。行の高さ・行間・余白から、`rows` 行ぶんを計算する
+    static func paletteListHeight(rows: Int) -> CGFloat {
+        let count = CGFloat(max(rows, 1))
+        return count * PaletteItemRow.rowHeight
+            + (count - 1) * paletteRowSpacing
+            + paletteListPadding * 2
+    }
+
+    /// コンパクトパレットの窓の高さ（上部 + 区切り線 + リスト 5 行ぶん）。
+    /// 一時履歴モードや複数選択の帯が出ている間は、帯の分だけリストが縮む（窓は伸ばさない。
+    /// 帯のたびに窓を伸縮させると、拡大プレビューや編集で広げて戻す動きと競合するため）
+    static var compactPaletteHeight: CGFloat {
+        compactHeaderHeight + paletteSeparatorThickness + paletteListHeight(rows: compactListRowCount)
+    }
+
+    /// 開いたときのコンパクトパレットの枠。上端は通常のコマンドパレットの枠とそろえる。
+    /// 拡大プレビューやテキスト編集で通常の大きさへ広げても、上端が動かないようにするため
+    static func compactPaletteFrame(in visibleFrame: NSRect) -> NSRect {
+        let size = compactPaletteSize(in: visibleFrame)
+        let top = paletteFrame(in: visibleFrame).maxY
+        let proposed = NSRect(
+            x: visibleFrame.midX - size.width / 2,
+            y: top - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// カーソル位置を起点にしたコンパクトパレットの枠。`anchor` は入力位置（キャレットか入力欄の枠）の矩形か、
+    /// マウスポインタの位置（大きさ 0 の矩形）。左端を起点にそろえてすぐ下に置き、
+    /// 下に収まらず上には収まるときだけ上に置く（どちらにも収まらない低い画面では、
+    /// 下に置いたうえで画面の中へ押し戻すので、入力位置に重なる）
+    static func compactPaletteFrame(anchoredTo anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
+        let size = compactPaletteSize(in: visibleFrame)
+        let available = visibleFrame.insetBy(dx: screenMargin, dy: screenMargin)
+        let belowY = anchor.minY - cursorAnchorGap - size.height
+        let aboveY = anchor.maxY + cursorAnchorGap
+        let fitsBelow = belowY >= available.minY
+        let fitsAbove = aboveY + size.height <= available.maxY
+        let proposed = NSRect(
+            x: anchor.minX,
+            y: fitsBelow || !fitsAbove ? belowY : aboveY,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// カーソル位置に開いたコンパクトパレットを、拡大プレビューとテキスト編集の間だけ広げる枠。
+    /// 上端と左右の中心をコンパクトの枠にそろえ、画面からはみ出す分だけ内側へずらす
+    static func paletteExpandedFrame(around compactFrame: NSRect, in visibleFrame: NSRect) -> NSRect {
+        let size = fittedSize(paletteSize, in: visibleFrame)
+        let proposed = NSRect(
+            x: compactFrame.midX - size.width / 2,
+            y: compactFrame.maxY - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// コンパクトパレットの窓の大きさ（画面に収まるよう縮めたもの）
+    private static func compactPaletteSize(in visibleFrame: NSRect) -> CGSize {
+        let fitted = fittedSize(
+            CGSize(width: compactPaletteWidth, height: compactPaletteHeight),
+            in: visibleFrame
+        )
+        // 先に整数へそろえておく。`clamped` の丸めで高さだけが切り捨てられると、
+        // 上端が通常の枠より 1pt 下がることがある
+        return CGSize(width: fitted.width.rounded(.down), height: fitted.height.rounded(.down))
+    }
+
+    /// 画像編集中のパレットの枠。広げた分が画面からはみ出さないよう、画面の中央に置く
+    static func paletteEditingFrame(in visibleFrame: NSRect) -> NSRect {
+        let preferred = CGSize(
+            width: maxPaletteEditingWidth,
+            height: max(visibleFrame.height * paletteEditingHeightRatio, minPaletteEditingHeight)
+        )
+        let size = fittedSize(preferred, in: visibleFrame)
+        let proposed = NSRect(
+            x: visibleFrame.midX - size.width / 2,
+            y: visibleFrame.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// 選択を前後へ動かすキーなら移動量を返す。スタイルごとに並びの向きが違うため、
+    /// 横に並ぶ下端バーは ← →、縦に並ぶパレット（通常・コンパクト）は ↑ ↓ だけを受け付ける。
+    /// 受け付けないほうの矢印は検索欄のカーソル移動に使えるよう nil を返す
+    static func selectionDelta(forKeyCode keyCode: UInt16, style: PanelStyle) -> Int? {
+        let previousKeyCode = style.isVerticalList ? upArrowKeyCode : leftArrowKeyCode
+        let nextKeyCode = style.isVerticalList ? downArrowKeyCode : rightArrowKeyCode
+        switch keyCode {
+        case previousKeyCode: return -1
+        case nextKeyCode: return 1
+        default: return nil
+        }
+    }
+
+    /// 余白を除いた画面に収まる大きさへ縮める
+    private static func fittedSize(_ size: CGSize, in visibleFrame: NSRect) -> CGSize {
+        let available = visibleFrame.insetBy(dx: screenMargin, dy: screenMargin)
+        return CGSize(
+            width: max(min(size.width, available.width), 0),
+            height: max(min(size.height, available.height), 0)
+        )
+    }
+
+    /// 枠が余白を除いた画面からはみ出す分だけ内側へずらす
+    private static func clamped(_ frame: NSRect, in visibleFrame: NSRect) -> NSRect {
+        let available = visibleFrame.insetBy(dx: screenMargin, dy: screenMargin)
+        let x = min(max(frame.minX, available.minX), available.maxX - frame.width)
+        let y = min(max(frame.minY, available.minY), available.maxY - frame.height)
+        // 端数のまま置くと文字がにじむため、位置は整数へ丸める。
+        // 大きさは切り捨てて、丸めで余白の外へ 1pt 出ないようにする
+        return NSRect(
+            x: x.rounded(),
+            y: y.rounded(),
+            width: frame.width.rounded(.down),
+            height: frame.height.rounded(.down)
+        )
+    }
+}
