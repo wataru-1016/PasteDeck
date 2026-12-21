@@ -216,7 +216,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func show() {
         guard !isShown, !isAnimatingOut else { return }
 
-        // メニューで切り替えた設定は、次に開くときから効かせる
+        // メニューや設定ウィンドウで切り替えた設定は、次に開くときから効かせる
         let style = PanelStylePreferences.load()
         // 入力位置は、パネルがキーウィンドウになる前（前面のアプリにフォーカスがある間）に調べる
         let anchor = style.supportsCursorPlacement && PalettePlacementPreferences.load() == .cursor

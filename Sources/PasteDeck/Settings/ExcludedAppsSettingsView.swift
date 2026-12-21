@@ -2,7 +2,7 @@ import AppKit
 import PasteCore
 import SwiftUI
 
-/// 除外アプリ設定ウィンドウの状態
+/// 除外アプリ設定の状態
 final class ExcludedAppsSettingsModel: ObservableObject {
     @Published var apps: [ExcludedApp]
     @Published var runningApps: [ExcludedApp] = []
@@ -19,13 +19,12 @@ struct ExcludedAppsSettingsView: View {
     let onAddRunningApp: (ExcludedApp) -> Void
     let onChooseApps: () -> Void
     let onRemoveApp: (String) -> Void
-    let onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("除外アプリ")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                 Text("登録したアプリが前面にある間のコピーは履歴に残しません。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -65,17 +64,10 @@ struct ExcludedAppsSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
-                Text("パスワードマネージャーの秘匿コピーは、登録なしでも自動で除外されます。")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Spacer()
-                Button("完了", action: onClose)
-                    .keyboardShortcut(.defaultAction)
-            }
+            Text("パスワードマネージャーの秘匿コピーは、登録なしでも自動で除外されます。")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
         }
-        .padding(22)
-        .frame(width: 460, height: 420)
     }
 
     private var listContent: some View {

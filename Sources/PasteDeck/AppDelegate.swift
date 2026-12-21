@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkeyManager: HotkeyManager!
     private var shortcutSettings: ShortcutSettingsController!
     private var excludedAppsSettings: ExcludedAppsSettingsController!
+    private var settingsWindow: SettingsWindowController!
     private var statusBarController: StatusBarController!
     private var panelController: PanelController!
     private var ocrController: OCRController!
@@ -112,16 +113,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.monitor.updateExcludedApps(apps)
         }
 
+        settingsWindow = SettingsWindowController(
+            model: SettingsModel(
+                store: store,
+                monitor: monitor,
+                screenshotWatcher: screenshotWatcher,
+                onToggleEncryption: { [weak self] in self?.toggleEncryption() }
+            ),
+            shortcutSettings: shortcutSettings,
+            excludedAppsSettings: excludedAppsSettings
+        )
+
         statusBarController = StatusBarController(
             store: store,
             monitor: monitor,
-            screenshotWatcher: screenshotWatcher,
             panelController: panelController,
             shortcutSettings: shortcutSettings,
-            excludedAppsSettings: excludedAppsSettings,
+            settingsWindow: settingsWindow,
             ocrController: ocrController,
-            onToggleTemporaryMode: { [weak self] in self?.toggleTemporaryMode() },
-            onToggleEncryption: { [weak self] in self?.toggleEncryption() }
+            onToggleTemporaryMode: { [weak self] in self?.toggleTemporaryMode() }
         )
         // self ではなく statusBarController を弱参照で捕まえ、循環参照を作らない
         ocrController.onStatusChange = { [weak statusBarController] state in
@@ -199,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showWarningAlert(
                     title: "履歴の暗号化を開始できませんでした",
                     message: """
-                    今回は暗号化をオフにして起動します。メニューの「履歴設定」>「履歴を暗号化（AES-256）」から後から有効にできます。
+                    今回は暗号化をオフにして起動します。メニューの「設定…」>「プライバシー」から後から有効にできます。
                     詳細: \(errorDescription(error))
                     """
                 )

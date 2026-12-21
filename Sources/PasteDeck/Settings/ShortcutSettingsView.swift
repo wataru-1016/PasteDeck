@@ -1,7 +1,7 @@
 import PasteCore
 import SwiftUI
 
-/// ショートカット設定ウィンドウの状態。キー入力の受け取りは
+/// ショートカット設定の状態。キー入力の受け取りは
 /// `ShortcutSettingsController` が担い、ここは表示のための値だけを持つ
 final class ShortcutSettingsModel: ObservableObject {
     @Published var shortcuts: [HotkeyAction: HotkeyShortcut]
@@ -25,38 +25,19 @@ struct ShortcutSettingsView: View {
 
     let onStartRecording: (HotkeyAction) -> Void
     let onReset: (HotkeyAction) -> Void
-    let onClose: () -> Void
 
-    private static let keycapFontSize: Double = 22
+    private static let keycapFontSize: Double = 18
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ショートカット")
-                    .font(.system(size: 15, weight: .semibold))
-                Text("行をクリックしてから、新しいキーの組み合わせを押してください。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-
-            VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 8) {
                 ForEach(HotkeyAction.allCases, id: \.self) { action in
                     row(for: action)
                 }
             }
 
             status
-
-            Spacer(minLength: 0)
-
-            HStack {
-                Spacer()
-                Button("完了", action: onClose)
-                    .keyboardShortcut(.defaultAction)
-            }
         }
-        .padding(22)
-        .frame(width: 420, height: 400)
     }
 
     /// 1 つの action の行。記録中は枠を強調して「ここが変わる」ことを示す
@@ -77,7 +58,7 @@ struct ShortcutSettingsView: View {
                 .disabled(shortcut == action.defaultShortcut)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 9)
         .background(shape.fill(Color.primary.opacity(isRecording ? 0.05 : 0.02)))
         .overlay(
             shape.strokeBorder(

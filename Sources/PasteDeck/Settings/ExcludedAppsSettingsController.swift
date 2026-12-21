@@ -3,11 +3,13 @@ import PasteCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 除外アプリ設定ウィンドウ。起動中アプリまたは `.app` 選択から Bundle ID を登録する
-final class ExcludedAppsSettingsController: NSObject, NSWindowDelegate {
+/// 除外アプリの設定。起動中アプリまたは `.app` 選択から Bundle ID を登録する。
+/// 画面は設定ウィンドウの「プライバシー」タブに埋め込まれる
+final class ExcludedAppsSettingsController: NSObject {
     private let model: ExcludedAppsSettingsModel
     private let onUpdate: ([ExcludedApp]) -> Void
-    private var window: NSWindow?
+    /// 画面を載せているウィンドウ。アプリを選ぶシートをここに出す
+    weak var hostWindow: NSWindow?
 
     init(apps: [ExcludedApp], onUpdate: @escaping ([ExcludedApp]) -> Void) {
         self.model = ExcludedAppsSettingsModel(apps: apps)
@@ -19,38 +21,19 @@ final class ExcludedAppsSettingsController: NSObject, NSWindowDelegate {
         model.apps.count
     }
 
-    func show() {
+    /// 画面を出す前に、起動中のアプリの一覧を取り直す
+    func prepare() {
         model.statusMessage = nil
         refreshRunningApps()
-
-        let window = self.window ?? makeWindow()
-        self.window = window
-
-        // メニューバーアプリ（.accessory）はアクティブ化しないとウィンドウが前面に出ない
-        NSApp.activate(ignoringOtherApps: true)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
     }
 
-    private func makeWindow() -> NSWindow {
-        let view = ExcludedAppsSettingsView(
+    func makeView() -> ExcludedAppsSettingsView {
+        ExcludedAppsSettingsView(
             model: model,
             onAddRunningApp: { [weak self] app in self?.add(app) },
             onChooseApps: { [weak self] in self?.chooseApps() },
-            onRemoveApp: { [weak self] bundleID in self?.remove(bundleID: bundleID) },
-            onClose: { [weak self] in self?.window?.close() }
+            onRemoveApp: { [weak self] bundleID in self?.remove(bundleID: bundleID) }
         )
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "除外アプリ設定"
-        window.contentView = NSHostingView(rootView: view)
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        return window
     }
 
     private func refreshRunningApps() {
@@ -89,10 +72,14 @@ final class ExcludedAppsSettingsController: NSObject, NSWindowDelegate {
         panel.canChooseDirectories = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
 
-        guard let window else { return }
-        panel.beginSheetModal(for: window) { [weak self] response in
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self, response == .OK else { return }
             self.addApplications(at: panel.urls)
+        }
+        if let hostWindow {
+            panel.beginSheetModal(for: hostWindow, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
         }
     }
 
