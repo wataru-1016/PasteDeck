@@ -112,7 +112,7 @@ final class ThumbnailProvider {
 
     func thumbnail(
         for item: ClipboardItem,
-        persistence: Persistence,
+        flavorReader: FlavorReader,
         completion: @escaping (NSImage?) -> Void
     ) {
         let key = item.id.uuidString as NSString
@@ -122,7 +122,7 @@ final class ThumbnailProvider {
         }
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let flavors = persistence.loadFlavors(id: item.id)
+            let flavors = flavorReader.loadFlavors(id: item.id)
             let data = flavors?[CaptureRules.pngType] ?? flavors?["public.tiff"]
             let image = data.flatMap {
                 ImageDownsampler.image(from: $0, maxPixelSize: Self.maxPixelSize)

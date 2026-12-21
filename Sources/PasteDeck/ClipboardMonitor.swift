@@ -8,13 +8,40 @@ final class ClipboardMonitor {
 
     private let store: HistoryStore
     private var timer: Timer?
+    private var fastTimer: Timer?
+    private var fastPollingDeadline: Date?
+    private var doubleCopyDetector = DoubleCopyDetector()
+    var canTriggerDoubleCopyEdit: (() -> Bool)?
+    var onDoubleCopyDetected: ((UUID) -> Void)?
+    var isDoubleCopyEditEnabled = false {
+        didSet {
+            if !isDoubleCopyEditEnabled {
+                doubleCopyDetector.reset()
+                stopFastPolling()
+            }
+        }
+    }
     private var lastChangeCount = -1
     private var ignoredChangeCount: Int?
+    private var excludedBundleIDs: Set<String> = []
 
-    var isPaused = false
+    var isFinderImageImportEnabled = ScreenshotPreferences.finderImageImportEnabled
+    var onPauseChanged: ((Bool) -> Void)?
+    var isPaused = false { didSet { onPauseChanged?(oldValue) } }
 
     init(store: HistoryStore) {
         self.store = store
+    }
+
+    /// 取り込みから除外するアプリの集合を更新する
+    func updateExcludedApps(_ apps: [ExcludedApp]) {
+        excludedBundleIDs = ExcludedAppRules.bundleIDSet(from: apps)
+    }
+
+    /// 現在の `changeCount` を取り込み済みとして記録する。
+    /// 一時履歴モード終了時に、モード中の最後のコピーを通常履歴へ再取り込みしないために使う
+    func syncChangeCount() {
+        lastChangeCount = NSPasteboard.general.changeCount
     }
 
     func start() {
@@ -30,6 +57,7 @@ final class ClipboardMonitor {
 
     deinit {
         timer?.invalidate()
+        fastTimer?.invalidate()
     }
 
     /// PasteService が自分で書き込んだ直後に呼び、その変更を履歴に再取り込みしない
@@ -45,6 +73,13 @@ final class ClipboardMonitor {
 
         if changeCount == ignoredChangeCount { return }
         guard !isPaused else { return }
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        if ExcludedAppRules.shouldExclude(
+            bundleID: frontApp?.bundleIdentifier,
+            excludedBundleIDs: excludedBundleIDs
+        ) {
+            return
+        }
         guard let types = pasteboard.types, !types.isEmpty else { return }
         guard !CaptureRules.shouldSkip(types: types.map(\.rawValue)) else { return }
 
@@ -73,16 +108,68 @@ final class ClipboardMonitor {
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL])?.map(\.absoluteString) ?? []
 
+        // メインスレッドで直列に処理し、取り込み順と一時停止・除外判定を保つ。
+        if isFinderImageImportEnabled,
+           let url = CaptureRules.singleImageFile(fileURLs.compactMap(URL.init(string:)).map {
+               ($0 as NSURL).filePathURL ?? $0
+           }),
+           let image = ImageNormalizer.normalize(url),
+           image.data.count + url.absoluteString.utf8.count <= CaptureRules.maxItemBytes {
+            ingest(CapturedContent(
+                flavors: [CaptureRules.pngType: image.data, "public.file-url": Data(url.absoluteString.utf8)],
+                sourceAppName: frontApp?.localizedName,
+                sourceAppBundleID: frontApp?.bundleIdentifier,
+                imageSizeLabel: image.label,
+                searchHint: url.lastPathComponent
+            ))
+            return
+        }
+
         guard !flavors.isEmpty || !fileURLs.isEmpty else { return }
 
-        let frontApp = NSWorkspace.shared.frontmostApplication
-        store.ingest(CapturedContent(
+        ingest(CapturedContent(
             flavors: flavors,
             fileURLs: fileURLs,
             sourceAppName: frontApp?.localizedName,
             sourceAppBundleID: frontApp?.bundleIdentifier,
             imageSizeLabel: imageSizeLabel
         ))
+    }
+
+    private func ingest(_ content: CapturedContent) {
+        let now = Date()
+        let hash = CaptureRules.contentHash(flavors: content.flavors, fileURLs: content.fileURLs)
+        store.ingest(content, at: now)
+        guard isDoubleCopyEditEnabled else { return }
+        let detected = doubleCopyDetector.record(contentHash: hash, at: now)
+        startFastPolling(until: now.addingTimeInterval(0.55))
+        guard detected, canTriggerDoubleCopyEdit?() ?? true,
+              let item = store.items.first(where: { $0.contentHash == hash }) else { return }
+        guard TextEditRules.canEdit(kind: item.kind, byteSize: item.byteSize)
+            || ImageEditRules.canEdit(kind: item.kind, byteSize: item.byteSize) else { return }
+        onDoubleCopyDetected?(item.id)
+    }
+
+    private func startFastPolling(until deadline: Date) {
+        fastPollingDeadline = deadline
+        guard fastTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard self.isDoubleCopyEditEnabled, let deadline = self.fastPollingDeadline,
+                  Date() < deadline else {
+                self.stopFastPolling()
+                return
+            }
+            self.poll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fastTimer = timer
+    }
+
+    private func stopFastPolling() {
+        fastTimer?.invalidate()
+        fastTimer = nil
+        fastPollingDeadline = nil
     }
 
     private static func imageSizeLabel(from data: Data) -> String? {

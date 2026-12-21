@@ -36,14 +36,14 @@ public enum PasteRules {
 
     /// 書き出す画像のファイル名。
     /// Finder に貼るとこの名前がそのまま見えるため、ID ではなくコピーした日時から作る
-    public static func imageFileName(createdAt: Date, timeZone: TimeZone = .current) -> String {
+    public static func imageFileName(createdAt: Date, timeZone: TimeZone = .current, fileExtension: String = "png") -> String {
         let formatter = DateFormatter()
         // 端末の暦や言語で名前が変わらないよう固定する
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         // 時刻の区切りに ":" は使えない（Finder では "/" として表示される）
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return "PasteDeck \(formatter.string(from: createdAt)).png"
+        return "PasteDeck \(formatter.string(from: createdAt)).\(fileExtension)"
     }
 
     /// 書き出したファイルを消してよいか

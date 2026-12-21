@@ -1,14 +1,23 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
 import PasteCore
 
 /// パネル UI の状態（検索・フィルター・選択）を管理する
 final class PanelViewModel: ObservableObject {
-    @Published var query = ""
+    @Published private(set) var isHoldSelecting = false
+    @Published private(set) var markedIDs: [UUID] = []
+    @Published private(set) var actionFeedback: String?
+    @Published var query = "" { didSet { if query != oldValue { onHoldInteraction?() } } }
     @Published var pinnedOnly = false
+    @Published var selectedKind: ItemKind?
     @Published private(set) var visible: [ClipboardItem] = []
     @Published var selectedID: UUID?
+    /// 一時履歴モード中か
+    @Published private(set) var isTemporaryMode = false
+    /// クイックプレビュー表示中か
+    @Published private(set) var isPreviewing = false
     /// インクリメントすると検索フィールドへフォーカスが移る
     @Published var focusToken = 0
 
@@ -26,6 +35,9 @@ final class PanelViewModel: ObservableObject {
             guard oldValue != imageTool else { return }
             // 入力途中の文字は道具を変えた時点で書き込む。捨てると打ち直しになる
             commitImageText()
+            if imageTool == .highlighter && StrokeColor.choices.suffix(2).contains(where: { $0.color == imageColor }) {
+                imageColor = StrokeColor.choices[1].color
+            }
         }
     }
     /// 選んでいる色と太さ。編集画面を閉じても持ち越す（毎回選び直すのは煩わしい）
@@ -37,6 +49,44 @@ final class PanelViewModel: ObservableObject {
     @Published private(set) var imageTextSize = ImageEditRules.minFontSize
     /// 大きさの数値欄に入力しているか。打った数字が道具の切り替えに吸われないようにする
     @Published var isEditingImageTextSize = false
+    @Published var isEditingImageWidth = false
+    @Published var imageResizeTarget: ImageResizeTarget = .original
+    @Published var imageExportFormat: ImageExportFormat = .png
+    @Published var imageExportFeedback: String?
+    var onCopyExportedImage: ((URL) -> Bool)?
+    var imageExportFormats: [ImageExportFormat] {
+        let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
+        return ImageExportFormat.allCases.filter { $0 != .avif || types.contains($0.typeIdentifier) }
+    }
+    var imageCropSize: CGSize {
+        guard let source = editingImage else { return .zero }
+        return ImageEditRules.cropRect(in: imageEdits, imageSize: source.size).integral.size
+    }
+    var imageOutputSize: CGSize {
+        ImageEditRules.resizedSize(imageCropSize, target: imageResizeTarget)
+    }
+    func setResizePercent(_ percent: Int) {
+        imageResizeTarget = percent == 100 ? .original : .percent(percent)
+    }
+    func copyExportedImage() {
+        guard let source = editingImage, let item = editingImageItem else { return }
+        commitImageText()
+        guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits, width: Int(imageOutputSize.width)),
+              let imageSource = CGImageSourceCreateWithData(output.png as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
+              let data = ImageAnnotationRenderer.encode(image, format: imageExportFormat, logicalScale: source.logicalScale),
+              let url = ImageFileExporter.write(data: data, item: item, fileExtension: imageExportFormat.fileExtension),
+              onCopyExportedImage?(url) == true else {
+            imageEditError = "形式変換コピーに失敗しました"
+            return
+        }
+        imageEditError = nil
+        let feedback = "\(imageExportFormat.label)・\(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) をコピーしました"
+        imageExportFeedback = feedback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            if self?.imageExportFeedback == feedback { self?.imageExportFeedback = nil }
+        }
+    }
     /// 確定済みの操作。末尾から取り消す（⌘Z）
     @Published private(set) var imageEdits: [ImageEdit] = []
     /// ドラッグ中の操作。離すまで `imageEdits` には入れない
@@ -46,6 +96,10 @@ final class PanelViewModel: ObservableObject {
     @Published var imageText = ""
     @Published private(set) var imageEditError: String?
 
+    private var isQuickEditSession = false
+    var onHoldInteraction: (() -> Void)?
+    var onQuickEditSaved: ((ClipboardItem) -> Void)?
+    var onQuickEditDismissed: (() -> Void)?
     private var editingOriginalText = ""
     private var imageDraftPoints: [CGPoint] = []
     /// 読み込み中に取り消されたかどうかの判定に使う
@@ -56,17 +110,30 @@ final class PanelViewModel: ObservableObject {
     var isImageEditing: Bool { editingImageItem != nil }
     /// 文字の入力欄を出しているか。キー入力を入力欄へ通すかの判定に使う
     var isTypingImageText: Bool { imageTextAnchor != nil }
+    /// 現在の状態に応じたパネルの高さモード
+    var panelHeightMode: PanelHeightMode {
+        if isImageEditing { return .imageEditing }
+        if isPreviewing { return .preview }
+        return .compact
+    }
+
+    private var lastNotifiedHeightMode: PanelHeightMode = .compact
 
     let store: HistoryStore
     /// アイテム決定時（Enter / ダブルクリック）の処理。PanelController が設定する
     var onActivate: ((ClipboardItem, _ alternate: Bool) -> Void)?
-    /// 画像編集の開始・終了。キャンバスを確保するためパネルを広げる
-    var onImageEditingChange: ((Bool) -> Void)?
+    var onCopy: ((ClipboardItem, Bool) -> Void)?
+    var onActivateMultiple: (([ClipboardItem], Bool) -> Void)?
+    var onCopyMultiple: (([ClipboardItem], Bool) -> Void)?
+    /// パネルの高さモード変化（通常 / プレビュー / 画像編集）。PanelController が設定する
+    var onPanelHeightModeChange: ((PanelHeightMode) -> Void)?
     /// カードのドラッグが終わったときの処理。引数はどこかに置かれたかどうか。
     /// PanelController が設定する
     var onDragEnded: ((_ didDrop: Bool) -> Void)?
     /// 画像カードの ⌘R。AppDelegate が OCRController へ繋ぐ
     var onRecognizeText: ((ClipboardItem) -> Void)?
+    /// 一時履歴モードの切替。AppDelegate が監視同期やアイコン更新とまとめて処理する
+    var onToggleTemporaryMode: (() -> Void)?
 
     /// 進行中のドラッグ。AppKit 側は始めたセッションを保持しないため、終わるまでここで持つ。
     /// 入っている間は次のドラッグを始めない
@@ -79,10 +146,29 @@ final class PanelViewModel: ObservableObject {
 
     init(store: HistoryStore) {
         self.store = store
+        self.isTemporaryMode = store.isTemporaryMode
 
-        Publishers.CombineLatest3(store.$items, $query, $pinnedOnly)
-            .map { items, query, pinnedOnly in
-                SearchFilter.apply(items, query: query, pinnedOnly: pinnedOnly)
+        store.$isTemporaryMode
+            .dropFirst()
+            .sink { [weak self] enabled in
+                guard let self else { return }
+                // モード切替時に編集画面やプレビューが開いたままだと、
+                // 切替前の履歴内容が画面に残ってしまうため即座に閉じる
+                if self.isEditing { self.endEditing() }
+                if self.isPreviewing { self.endPreview() }
+                self.clearMarks()
+                self.isTemporaryMode = enabled
+            }
+            .store(in: &cancellables)
+
+        store.$items.sink { [weak self] items in
+            guard let self else { return }
+            self.markedIDs = MultiPasteRules.pruned(self.markedIDs, existingIDs: Set(items.map(\.id)))
+        }.store(in: &cancellables)
+
+        Publishers.CombineLatest4(store.$items, $query, $pinnedOnly, $selectedKind)
+            .map { items, query, pinnedOnly, selectedKind in
+                SearchFilter.apply(items, query: query, pinnedOnly: pinnedOnly, kind: selectedKind)
             }
             .sink { [weak self] filtered in
                 self?.visible = filtered
@@ -95,13 +181,67 @@ final class PanelViewModel: ObservableObject {
         visible.first { $0.id == selectedID }
     }
 
+    var selectedIndex: Int? {
+        visible.firstIndex { $0.id == selectedID }
+    }
+
+    func setHoldSelecting(_ selecting: Bool) { isHoldSelecting = selecting }
+
     func panelWillShow() {
-        // 編集中にパネルが閉じた（他アプリをクリックした）場合、その編集は破棄した扱いにする。
-        // 残したままだと、次に開いたときに前回の編集画面が載ったままになる
+        isHoldSelecting = false
+        clearMarks()
+        // 編集中やプレビュー中にパネルが閉じた（他アプリをクリックした）場合、
+        // 状態は破棄した扱いにする。残したままだと次に開いたときに前回の画面が載る
         if isEditing { endEditing() }
+        if isPreviewing { isPreviewing = false }
+        lastNotifiedHeightMode = .compact
         query = ""
         pinnedOnly = false
+        selectedKind = nil
         selectedID = visible.first?.id
+        focusToken += 1
+    }
+
+    // MARK: - 一時履歴モード
+
+    func toggleTemporaryMode() {
+        onToggleTemporaryMode?()
+    }
+
+    // MARK: - 種別フィルター
+
+    func cycleKindFilter(reverse: Bool = false) {
+        selectedKind = SearchFilter.nextKind(after: selectedKind, reverse: reverse)
+    }
+
+    func selectKindFilter(_ kind: ItemKind?) {
+        selectedKind = kind
+    }
+
+    // MARK: - クイックプレビュー
+
+    func beginPreview(_ item: ClipboardItem) {
+        guard !isEditing else { return }
+        guard visible.contains(where: { $0.id == item.id }) else { return }
+        selectedID = item.id
+        isPreviewing = true
+        notifyHeightModeIfNeeded()
+    }
+
+    func togglePreview() {
+        onHoldInteraction?()
+        guard !isEditing else { return }
+        if isPreviewing {
+            endPreview()
+        } else if let item = selectedItem {
+            beginPreview(item)
+        }
+    }
+
+    func endPreview() {
+        guard isPreviewing else { return }
+        isPreviewing = false
+        notifyHeightModeIfNeeded()
         focusToken += 1
     }
 
@@ -124,9 +264,49 @@ final class PanelViewModel: ObservableObject {
         onActivate?(item, alternate)
     }
 
-    func activateSelected(alternate: Bool) {
+    var markedItems: [ClipboardItem] {
+        markedIDs.compactMap { id in store.items.first { $0.id == id } }
+    }
+
+    var markedPlan: MultiPastePlan? { MultiPasteRules.plan(for: markedItems) }
+
+    func markOrder(for id: UUID) -> Int? { MultiPasteRules.orderNumber(of: id, in: markedIDs) }
+
+    func toggleMark(_ item: ClipboardItem) {
+        markedIDs = MultiPasteRules.toggled(item.id, in: markedIDs)
+        actionFeedback = nil
+    }
+
+    func toggleMarkSelected() {
         guard let item = selectedItem else { return }
-        activate(item, alternate: alternate)
+        toggleMark(item)
+    }
+
+    func clearMarks() {
+        markedIDs = []
+        actionFeedback = nil
+    }
+
+    func copy(_ item: ClipboardItem) { onCopy?(item, false) }
+
+    func copySelected(alternate: Bool) {
+        if !markedItems.isEmpty {
+            if case .sequential = markedPlan {
+                actionFeedback = "テキストと画像・ファイルが混在しているためまとめてコピーできません（↩ で順番に貼り付けできます）"
+                return
+            }
+            onCopyMultiple?(markedItems, alternate)
+        } else if let item = selectedItem {
+            onCopy?(item, alternate)
+        }
+    }
+
+    func activateSelected(alternate: Bool) {
+        if !markedItems.isEmpty {
+            onActivateMultiple?(markedItems, alternate)
+        } else if let item = selectedItem {
+            activate(item, alternate: alternate)
+        }
     }
 
     /// ⌘1〜⌘9。並びの n 番目（0 始まり）を選ばずにそのまま貼り付ける。
@@ -201,7 +381,16 @@ final class PanelViewModel: ObservableObject {
         onRecognizeText?(item)
     }
 
+    func beginQuickEdit(itemID: UUID) {
+        guard visible.contains(where: { $0.id == itemID }) else { return }
+        selectedID = itemID
+        isQuickEditSession = true
+        beginEditingSelected()
+        if !isEditing { isQuickEditSession = false }
+    }
+
     func beginEditingSelected() {
+        onHoldInteraction?()
         guard let item = selectedItem else { return }
         switch item.kind {
         case .text, .link:
@@ -225,24 +414,43 @@ final class PanelViewModel: ObservableObject {
               let text = String(data: data, encoding: .utf8)
         else { return }
 
+        if isPreviewing { isPreviewing = false }
         editingOriginalText = text
         editingText = text
         editingDiscardsDecoration = TextEditRules.discardsDecoration(flavors)
         editingItem = item
+        notifyHeightModeIfNeeded()
     }
 
     func commitEditing() {
         guard let item = editingItem else { return }
-        if TextEditRules.shouldSave(editingText, original: editingOriginalText) {
+        let wasQuickEdit = isQuickEditSession
+        let shouldSave = TextEditRules.shouldSave(editingText, original: editingOriginalText)
+        if shouldSave {
             store.replaceText(editingText, for: item.id)
-            // 装飾を破棄したので、キャッシュ済みの装飾付き表示を捨てて読み直させる
             RichTextProvider.shared.invalidate(id: item.id)
         }
+        let expectedHash = CaptureRules.contentHash(
+            flavors: TextEditRules.flavors(forEditedText: editingText), fileURLs: []
+        )
+        let updated = shouldSave ? store.items.first(where: { $0.id == item.id && $0.contentHash == expectedHash }) : nil
+        if wasQuickEdit && shouldSave && updated == nil {
+            Log.error("即編集のテキストを保存できませんでした")
+            endEditing()
+            onQuickEditDismissed?()
+            return
+        }
         endEditing()
+        if wasQuickEdit {
+            if let updated { onQuickEditSaved?(updated) }
+            else { onQuickEditDismissed?() }
+        }
     }
 
     func cancelEditing() {
+        let wasQuickEdit = isQuickEditSession
         endEditing()
+        if wasQuickEdit { onQuickEditDismissed?() }
     }
 
     // MARK: - 画像編集
@@ -250,15 +458,16 @@ final class PanelViewModel: ObservableObject {
     private func beginImageEditing(_ item: ClipboardItem) {
         guard ImageEditRules.canEdit(kind: item.kind, byteSize: item.byteSize) else { return }
 
+        if isPreviewing { isPreviewing = false }
         let token = UUID()
         imageLoadToken = token
         editingImageItem = item
-        onImageEditingChange?(true)
+        notifyHeightModeIfNeeded()
 
         // 数 MB の PNG を展開する間パネルが固まらないよう、読み込みだけ別スレッドで行う
-        let persistence = store.persistence
+        let flavorReader = store.flavorReader
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let source = persistence.loadFlavors(id: item.id)
+            let source = flavorReader.loadFlavors(id: item.id)
                 .flatMap { ImageEditLoader.load(flavors: $0) }
             DispatchQueue.main.async {
                 // 読み込んでいる間に esc で閉じられていたら結果を捨てる
@@ -285,6 +494,8 @@ final class PanelViewModel: ObservableObject {
 
         if imageDraftPoints.isEmpty {
             imageDraftPoints = [point]
+        } else if imageTool == .stamp {
+            return
         } else if imageTool.usesAllPoints {
             imageDraftPoints.append(point)
         } else {
@@ -368,17 +579,19 @@ final class PanelViewModel: ObservableObject {
     /// - Parameter mode: 上書き（元のアイテムを書き換える）か、新規（元を残して増やす）か
     func commitImageEditing(mode: ImageSaveMode = .overwrite) {
         guard let item = editingImageItem else { return }
+        let wasQuickEdit = isQuickEditSession
         // 入力欄に残ったままの文字も書き込んでから保存する
         commitImageText()
         // 何も描いていなければ、どちらの保存でも履歴に触れずに閉じる。
         // 新規で増やしても元と同じ画像が並ぶだけで、探すときの邪魔にしかならない
-        guard let source = editingImage, ImageEditRules.shouldSave(imageEdits) else {
+        guard let source = editingImage, (ImageEditRules.shouldSave(imageEdits) || (imageOutputSize != imageCropSize)) else {
             endEditing()
+            if wasQuickEdit { onQuickEditDismissed?() }
             return
         }
 
         // フル解像度への描き込みはここで一度だけ行う。保存を押した直後の一瞬なので同期で処理する
-        guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits) else {
+        guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits, width: Int(imageOutputSize.width)) else {
             imageEditError = "画像を書き出せませんでした"
             return
         }
@@ -411,7 +624,20 @@ final class PanelViewModel: ObservableObject {
             ))
             // 元のカードは変わらないので、サムネイルの作り直しは要らない
         }
+        let expectedHash = CaptureRules.contentHash(
+            flavors: ImageEditRules.flavors(forEditedPNG: output.png), fileURLs: []
+        )
+        let updated: ClipboardItem?
+        switch mode {
+        case .overwrite: updated = store.items.first { $0.id == item.id && $0.contentHash == expectedHash }
+        case .addNew: updated = store.items.first.flatMap { $0.contentHash == expectedHash ? $0 : nil }
+        }
+        if wasQuickEdit, updated == nil {
+            imageEditError = "編集内容を保存できませんでした"
+            return
+        }
         endEditing()
+        if wasQuickEdit, let updated { onQuickEditSaved?(updated) }
     }
 
     private func makeImageDraft(lineWidth: CGFloat) -> ImageEdit? {
@@ -420,11 +646,21 @@ final class PanelViewModel: ObservableObject {
             guard imageDraftPoints.count >= 2 else { return nil }
             return .crop(ImageEditRules.rect(from: first, to: last))
         }
+        let points: [CGPoint]
+        var stampDiameter: CGFloat?
+        if imageTool == .stamp, let source = editingImage {
+            let bounds = ImageEditRules.cropRect(in: imageEdits, imageSize: source.size)
+            let diameter = ImageEditRules.stampDiameter(lineWidth: lineWidth, in: bounds)
+            stampDiameter = diameter
+            points = [ImageEditRules.stampCenter(first, diameter: diameter, in: bounds)]
+        } else { points = imageDraftPoints }
         return .stroke(ImageStroke(
             tool: imageTool,
-            points: imageDraftPoints,
+            points: points,
             lineWidth: lineWidth,
-            color: imageColor
+            color: imageColor,
+            stampNumber: imageTool == .stamp ? ImageEditRules.nextStampNumber(in: imageEdits) : nil,
+            stampDiameter: stampDiameter
         ))
     }
 
@@ -439,7 +675,7 @@ final class PanelViewModel: ObservableObject {
     // MARK: - 編集の終了
 
     private func endEditing() {
-        let wasImageEditing = isImageEditing
+        isQuickEditSession = false
         editingItem = nil
         editingText = ""
         editingOriginalText = ""
@@ -453,16 +689,31 @@ final class PanelViewModel: ObservableObject {
         imageTextAnchor = nil
         imageText = ""
         isEditingImageTextSize = false
+        isEditingImageWidth = false
+        imageResizeTarget = .original
+        imageExportFeedback = nil
         imageEditError = nil
         // 読み込み中だった場合、あとから届く結果を捨てさせる
         imageLoadToken = UUID()
-        if wasImageEditing { onImageEditingChange?(false) }
+        notifyHeightModeIfNeeded()
 
         // 編集欄を閉じたあとは検索欄へフォーカスを戻す
         focusToken += 1
     }
 
+    private func notifyHeightModeIfNeeded() {
+        let mode = panelHeightMode
+        guard mode != lastNotifiedHeightMode else { return }
+        lastNotifiedHeightMode = mode
+        onPanelHeightModeChange?(mode)
+    }
+
     private func ensureSelectionValid() {
+        if visible.isEmpty {
+            if isPreviewing { endPreview() }
+            selectedID = nil
+            return
+        }
         if selectedID == nil || !visible.contains(where: { $0.id == selectedID }) {
             selectedID = visible.first?.id
         }

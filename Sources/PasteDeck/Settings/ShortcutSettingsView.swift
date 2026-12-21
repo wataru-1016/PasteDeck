@@ -56,7 +56,7 @@ struct ShortcutSettingsView: View {
             }
         }
         .padding(22)
-        .frame(width: 420, height: 330)
+        .frame(width: 420, height: 400)
     }
 
     /// 1 つの action の行。記録中は枠を強調して「ここが変わる」ことを示す

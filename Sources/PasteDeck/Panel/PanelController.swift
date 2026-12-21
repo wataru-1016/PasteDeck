@@ -12,6 +12,10 @@ private final class KeyablePanel: NSPanel {
 /// .nonactivatingPanel を使い、前面アプリをアクティブなまま保つのが貼り付けの要。
 final class PanelController: NSObject, NSWindowDelegate {
     private static let panelHeight: CGFloat = 340
+    /// クイックプレビュー中の高さ。長文や高精細な画像を見やすくしつつ、
+    /// 画像編集よりは控えめにして「閲覧だけ」と「描き込み」の切り替えを直感的にする
+    private static let previewHeightRatio: CGFloat = 0.72
+    private static let minPreviewPanelHeight: CGFloat = 560
     /// 画像編集中の高さ。340pt のままではキャンバスが小さすぎて塗る場所を狙えない。
     /// 固定値ではなく画面の高さに対する割合で決める。固定だと、広いディスプレイほど
     /// 上下に余白ばかりが残り、画面の割にキャンバスが小さいままになる
@@ -33,6 +37,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let hostingView: NSHostingView<PanelView>
     let viewModel: PanelViewModel
     private var keyMonitor: Any?
+    private var holdEventMonitor: Any?
+    private var holdTimer: Timer?
+    private var holdState = HoldSelectStateMachine()
+    private var holdRequiredModifiers: HotkeyShortcut.Modifiers = []
     private(set) var isShown = false
     private var isAnimatingOut = false
     /// いま中身に与えている高さ。画像編集の間だけ `editingPanelHeight` になる
@@ -40,6 +48,9 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// 貼り付け実行時の処理。AppDelegate が設定する
     var onPaste: ((ClipboardItem, _ alternate: Bool) -> Void)?
+    var onCopy: ((ClipboardItem, Bool) -> Void)?
+    var onPasteMultiple: (([ClipboardItem], Bool) -> Void)?
+    var onCopyMultiple: (([ClipboardItem], Bool) -> Void)?
 
     init(viewModel: PanelViewModel) {
         self.viewModel = viewModel
@@ -69,14 +80,27 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.contentView = container
         panel.delegate = self
 
+        viewModel.onHoldInteraction = { [weak self] in self?.stopHoldSession() }
         viewModel.onActivate = { [weak self] item, alternate in
             // 閉じアニメーション中のダブルクリックで、パネルがまだ key のうちに
             // ⌘V が合成されるのを防ぐ（表示中のときだけ受け付ける）
             guard let self, self.isShown else { return }
             self.hide { self.onPaste?(item, alternate) }
         }
-        viewModel.onImageEditingChange = { [weak self] isEditing in
-            self?.setExpanded(isEditing)
+        viewModel.onCopy = { [weak self] item, alternate in
+            guard let self, self.isShown else { return }
+            self.hide { self.onCopy?(item, alternate) }
+        }
+        viewModel.onActivateMultiple = { [weak self] items, alternate in
+            guard let self, self.isShown else { return }
+            self.hide { self.onPasteMultiple?(items, alternate) }
+        }
+        viewModel.onCopyMultiple = { [weak self] items, alternate in
+            guard let self, self.isShown else { return }
+            self.hide { self.onCopyMultiple?(items, alternate) }
+        }
+        viewModel.onPanelHeightModeChange = { [weak self] mode in
+            self?.setHeightMode(mode)
         }
         viewModel.onDragEnded = { [weak self] didDrop in
             guard let self else { return }
@@ -90,9 +114,89 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     deinit {
+        holdTimer?.invalidate()
+        if let holdEventMonitor { NSEvent.removeMonitor(holdEventMonitor) }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
+    }
+
+    func handlePanelHotkey(requiredModifiers: HotkeyShortcut.Modifiers, holdSelectEnabled: Bool) {
+        if !isShown {
+            show()
+            guard isShown, holdSelectEnabled,
+                  !HoldSelectStateMachine.areAllRequiredModifiersReleased(
+                    current: Self.currentModifiers(), required: requiredModifiers
+                  ) else { return }
+            holdRequiredModifiers = requiredModifiers
+            holdState.openedByHotkey(modifiersHeld: true)
+            startHoldMonitoring()
+        } else if holdState.phase != .inactive {
+            if holdState.hotkeyPressedAgain() == .moveNext {
+                viewModel.moveSelection(1)
+                viewModel.setHoldSelecting(true)
+            }
+        } else {
+            hide()
+        }
+    }
+
+    func showAndEdit(itemID: UUID) {
+        if !isShown { show() }
+        guard isShown else { return }
+        viewModel.beginQuickEdit(itemID: itemID)
+    }
+
+    private static func currentModifiers() -> HotkeyShortcut.Modifiers {
+        let flags = NSEvent.modifierFlags
+        var modifiers: HotkeyShortcut.Modifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        return modifiers
+    }
+
+    private func startHoldMonitoring() {
+        stopHoldMonitoring()
+        holdEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .flagsChanged { self.checkHoldModifiers() }
+            else { self.stopHoldSession() }
+            return event
+        }
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+            self?.checkHoldModifiers()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        holdTimer = timer
+    }
+
+    private func checkHoldModifiers() {
+        guard holdState.phase != .inactive else { return }
+        if !isShown || viewModel.isEditing || viewModel.isPreviewing {
+            stopHoldSession()
+            return
+        }
+        guard HoldSelectStateMachine.areAllRequiredModifiersReleased(
+            current: Self.currentModifiers(), required: holdRequiredModifiers
+        ) else { return }
+        let action = holdState.modifiersReleased()
+        stopHoldSession()
+        if action == .confirmPaste { viewModel.activateSelected(alternate: false) }
+    }
+
+    private func stopHoldMonitoring() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+        if let holdEventMonitor { NSEvent.removeMonitor(holdEventMonitor) }
+        holdEventMonitor = nil
+    }
+
+    private func stopHoldSession() {
+        stopHoldMonitoring()
+        holdState.reset()
+        viewModel.setHoldSelecting(false)
     }
 
     func toggle() {
@@ -128,6 +232,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func hide(completion: (() -> Void)? = nil) {
+        stopHoldSession()
         guard isShown, !isAnimatingOut else {
             completion?()
             return
@@ -174,6 +279,15 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// 消費したら nil、検索フィールドへ流すならイベントを返す
     private func handleKey(_ event: NSEvent) -> NSEvent? {
+        if holdState.phase != .inactive {
+            if event.keyCode == 53 {
+                _ = holdState.cancelByEscape()
+                stopHoldSession()
+                hide()
+                return nil
+            }
+            stopHoldSession()
+        }
         // 日本語入力の変換中はすべてのキーを IME へ渡す。↩ は変換の確定、← → は
         // 変換範囲の調整、esc は変換の取り消しに使われるため、ここで奪うと検索が打てない
         if isComposingText { return event }
@@ -183,10 +297,30 @@ final class PanelController: NSObject, NSWindowDelegate {
         if viewModel.isEditing {
             return handleEditingKey(event, modifiers: modifiers)
         }
+        if viewModel.isPreviewing {
+            return handlePreviewKey(event, modifiers: modifiers)
+        }
 
         switch event.keyCode {
         case 53:  // esc
-            hide()
+            if viewModel.markedIDs.isEmpty { hide() } else { viewModel.clearMarks() }
+            return nil
+        case 8 where modifiers == .command:  // ⌘C
+            if ((panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 { return event }
+            viewModel.copySelected(alternate: false)
+            return nil
+        case 48 where modifiers.isEmpty || modifiers == .shift:  // Tab / ⇧Tab
+            viewModel.cycleKindFilter(reverse: modifiers.contains(.shift))
+            return nil
+        case 49 where modifiers.isEmpty:  // Space（検索欄が空のときだけプレビュー）
+            guard PreviewRules.canOpenPreviewWithSpace(
+                query: viewModel.query,
+                hasItems: !viewModel.visible.isEmpty
+            ) else { return event }
+            viewModel.togglePreview()
+            return nil
+        case 16 where modifiers == .command:  // ⌘Y
+            viewModel.togglePreview()
             return nil
         case 123:  // ←
             viewModel.moveSelection(-1)
@@ -195,7 +329,14 @@ final class PanelController: NSObject, NSWindowDelegate {
             viewModel.moveSelection(1)
             return nil
         case 36, 76:  // return / keypad enter
-            viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            if modifiers == .option || modifiers == [.option, .shift] {
+                viewModel.copySelected(alternate: modifiers.contains(.shift))
+            } else if modifiers.isEmpty || modifiers == .shift {
+                viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            }
+            return nil
+        case 2 where modifiers == .command:  // ⌘D
+            viewModel.toggleMarkSelected()
             return nil
         // 修飾キーは `contains(.command)` ではなく完全一致で判定する。
         // `contains` は ⇧⌘ の組み合わせにも一致するため、⌘◯ と ⇧⌘◯ を
@@ -227,6 +368,56 @@ final class PanelController: NSObject, NSWindowDelegate {
                 return nil
             }
             return event
+        }
+    }
+
+    /// クイックプレビュー中のキー操作。
+    /// ⌘C や ⌘A はプレビュー内の文字選択コピーに活かすためメインメニューへ通し、
+    /// 修飾キーのない文字入力は裏の検索欄へ漏れないようここで消費する
+    private func handlePreviewKey(
+        _ event: NSEvent,
+        modifiers: NSEvent.ModifierFlags
+    ) -> NSEvent? {
+        switch event.keyCode {
+        case 53:  // esc
+            viewModel.endPreview()
+            return nil
+        case 49 where modifiers.isEmpty:  // Space
+            viewModel.endPreview()
+            return nil
+        case 16 where modifiers == .command:  // ⌘Y
+            viewModel.endPreview()
+            return nil
+        case 123:  // ←
+            viewModel.moveSelection(-1)
+            return nil
+        case 124:  // →
+            viewModel.moveSelection(1)
+            return nil
+        case 36, 76:  // return / keypad enter
+            if modifiers == .option || modifiers == [.option, .shift] {
+                viewModel.copySelected(alternate: modifiers.contains(.shift))
+            } else if modifiers.isEmpty || modifiers == .shift {
+                viewModel.activateSelected(alternate: modifiers.contains(.shift))
+            }
+            return nil
+        case 2 where modifiers == .command:  // ⌘D
+            viewModel.toggleMarkSelected()
+            return nil
+        case 14 where modifiers == .command:  // ⌘E
+            viewModel.beginEditingSelected()
+            return nil
+        case 15 where modifiers == .command:  // ⌘R
+            viewModel.recognizeSelected()
+            return nil
+        case 35 where modifiers == .command:  // ⌘P
+            viewModel.togglePinSelected()
+            return nil
+        case 51 where modifiers == .command:  // ⌘⌫
+            viewModel.deleteSelected()
+            return nil
+        default:
+            return modifiers.contains(.command) ? event : nil
         }
     }
 
@@ -264,6 +455,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     ) -> NSEvent? {
         // 数値欄が先。文字の入力欄を出したまま大きさを変えることがあり、
         // そのとき打った数字は道具の切り替えではなく数値欄へ届かなければならない
+        if viewModel.isEditingImageWidth {
+            if [53, 36, 76].contains(event.keyCode) { viewModel.isEditingImageWidth = false; return nil }
+            return event
+        }
         if viewModel.isEditingImageTextSize {
             return handleImageTextSizeKey(event)
         }
@@ -334,10 +529,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         modifiers.contains(.shift) ? .addNew : .overwrite
     }
 
-    /// 1〜8 で道具を切り替える。並びは編集画面のツールバーと同じ。
-    /// 道具は 8 つしかないため、9 は空振りさせる
+    /// 1〜9、0 でツールバーの道具を切り替える。
     private static func tool(forKeyCode keyCode: UInt16) -> ImageTool? {
-        guard let index = NumberKeyRules.index(forKeyCode: keyCode),
+        guard let index = NumberKeyRules.toolIndex(forKeyCode: keyCode),
               index < ImageTool.allCases.count
         else { return nil }
         return ImageTool.allCases[index]
@@ -358,23 +552,29 @@ final class PanelController: NSObject, NSWindowDelegate {
         )
     }
 
-    /// 画像編集中のパネルの高さ。画面をはみ出さない範囲で、できるだけ大きく取る
-    private static func editingHeight(inside visibleFrame: NSRect) -> CGFloat {
-        let preferred = max(visibleFrame.height * editingHeightRatio, minEditingPanelHeight)
-        return min(preferred, visibleFrame.height)
+    /// 高さモードに応じたパネルの高さ。画面をはみ出さない範囲で計算する
+    private static func height(for mode: PanelHeightMode, inside visibleFrame: NSRect) -> CGFloat {
+        switch mode {
+        case .compact:
+            return panelHeight
+        case .preview:
+            let preferred = max(visibleFrame.height * previewHeightRatio, minPreviewPanelHeight)
+            return min(preferred, visibleFrame.height)
+        case .imageEditing:
+            let preferred = max(visibleFrame.height * editingHeightRatio, minEditingPanelHeight)
+            return min(preferred, visibleFrame.height)
+        }
     }
 
-    /// 画像編集の間だけパネルを高くする。
+    /// プレビューや画像編集の間だけパネルの高さを広げる。
     ///
     /// 高さが変わる間は中身を窓へ張り付ける（`.height`）。上端固定（`.minYMargin`）の
     /// ままだと、伸びた分がそのまま中身の下の空白として残ってしまう
-    private func setExpanded(_ expanded: Bool) {
+    private func setHeightMode(_ mode: PanelHeightMode) {
         guard isShown, !isAnimatingOut else { return }
         guard let screen = panel.screen ?? screenWithMouse() else { return }
 
-        let height = expanded
-            ? Self.editingHeight(inside: screen.visibleFrame)
-            : Self.panelHeight
+        let height = Self.height(for: mode, inside: screen.visibleFrame)
         guard height != contentHeight else { return }
         contentHeight = height
 

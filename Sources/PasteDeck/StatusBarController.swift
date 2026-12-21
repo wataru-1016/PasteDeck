@@ -24,14 +24,23 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let store: HistoryStore
     private let monitor: ClipboardMonitor
+    private let screenshotWatcher: ScreenshotWatcher
+    private let screenshotItem = NSMenuItem(title: "スクリーンショットを自動取り込み", action: #selector(toggleScreenshot), keyEquivalent: "")
+    private let finderImageItem = NSMenuItem(title: "Finder の画像コピーを画像として取り込み", action: #selector(toggleFinderImage), keyEquivalent: "")
+    private let screenshotReason = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let folderSettingsItem = NSMenuItem(title: "ファイルとフォルダの設定を開く…", action: #selector(openFolderSettings), keyEquivalent: "")
     private let panelController: PanelController
     private let shortcutSettings: ShortcutSettingsController
+    private let excludedAppsSettings: ExcludedAppsSettingsController
     private let ocrController: OCRController
+    private let onToggleTemporaryMode: () -> Void
+    private let onToggleEncryption: () -> Void
 
     /// 一時表示（✓ / ⚠︎）を出しておく時間
     private static let transientIconDuration: TimeInterval = 1.2
 
     private var baseIconState: StatusIconState = .idle
+    private var isTemporaryMode = false
     /// 一時表示を戻す予約。連打したときに前回の予約が後発の表示を消さないよう、
     /// 新しい表示のたびに前の予約を取り消す
     private var transientIconReset: DispatchWorkItem?
@@ -47,11 +56,28 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         action: #selector(toggleAIPolish),
         keyEquivalent: ""
     )
+    private let temporaryModeItem = NSMenuItem(
+        title: "一時履歴モード",
+        action: #selector(toggleTemporaryMode),
+        keyEquivalent: ""
+    )
     private let pauseItem = NSMenuItem(
         title: "監視を一時停止",
         action: #selector(togglePause),
         keyEquivalent: ""
     )
+    private let excludedAppsItem = NSMenuItem(
+        title: "除外アプリの設定…",
+        action: #selector(openExcludedAppsSettings),
+        keyEquivalent: ""
+    )
+    private let encryptionItem = NSMenuItem(
+        title: "履歴を暗号化（AES-256）",
+        action: #selector(toggleEncryption),
+        keyEquivalent: ""
+    )
+    private let holdSelectItem = NSMenuItem(title: "片手ホールド選択", action: #selector(toggleHoldSelect), keyEquivalent: "")
+    private let doubleCopyItem = NSMenuItem(title: "⌘C 2 回押しで即編集", action: #selector(toggleDoubleCopy), keyEquivalent: "")
     private let loginItem = NSMenuItem(
         title: "ログイン時に起動",
         action: #selector(toggleLaunchAtLogin),
@@ -71,16 +97,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     init(
         store: HistoryStore,
         monitor: ClipboardMonitor,
+        screenshotWatcher: ScreenshotWatcher,
         panelController: PanelController,
         shortcutSettings: ShortcutSettingsController,
-        ocrController: OCRController
+        excludedAppsSettings: ExcludedAppsSettingsController,
+        ocrController: OCRController,
+        onToggleTemporaryMode: @escaping () -> Void,
+        onToggleEncryption: @escaping () -> Void
     ) {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         self.store = store
         self.monitor = monitor
+        self.screenshotWatcher = screenshotWatcher
         self.panelController = panelController
         self.shortcutSettings = shortcutSettings
+        self.excludedAppsSettings = excludedAppsSettings
         self.ocrController = ocrController
+        self.onToggleTemporaryMode = onToggleTemporaryMode
+        self.onToggleEncryption = onToggleEncryption
         super.init()
 
         applyIcon(.idle)
@@ -111,10 +145,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    func setTemporaryMode(_ enabled: Bool) {
+        isTemporaryMode = enabled
+        if baseIconState == .idle && transientIconReset == nil {
+            applyIcon(.idle)
+        }
+    }
+
     private func applyIcon(_ state: StatusIconState) {
+        let symbolName = (state == .idle && isTemporaryMode) ? "eye.slash" : state.symbolName
         statusItem.button?.image = NSImage(
-            systemSymbolName: state.symbolName,
-            accessibilityDescription: "PasteDeck"
+            systemSymbolName: symbolName,
+            accessibilityDescription: isTemporaryMode ? "PasteDeck（一時履歴モード）" : "PasteDeck"
         )
     }
 
@@ -132,6 +174,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(captureItem)
 
         menu.addItem(.separator())
+
+        temporaryModeItem.target = self
+        menu.addItem(temporaryModeItem)
 
         pauseItem.target = self
         menu.addItem(pauseItem)
@@ -170,6 +215,19 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let settingsMenu = NSMenu()
         settingsMenu.autoenablesItems = false
         settingsMenu.addItem(buildRetentionMenuItem())
+        for item in [screenshotItem, finderImageItem, folderSettingsItem] {
+            item.target = self
+            settingsMenu.addItem(item)
+        }
+        screenshotReason.isEnabled = false
+        settingsMenu.addItem(screenshotReason)
+
+        excludedAppsItem.target = self
+        settingsMenu.addItem(excludedAppsItem)
+
+        encryptionItem.target = self
+        settingsMenu.addItem(encryptionItem)
+
         settingsMenu.addItem(.separator())
 
         let clearItem = NSMenuItem(
@@ -200,6 +258,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         loginItem.target = self
         settingsMenu.addItem(loginItem)
+        for item in [holdSelectItem, doubleCopyItem] {
+            item.target = self
+            settingsMenu.addItem(item)
+        }
         settingsMenu.addItem(.separator())
 
         let accessibilityItem = NSMenuItem(
@@ -286,10 +348,40 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        screenshotWatcher.refresh()
+        screenshotItem.state = ScreenshotPreferences.screenshotCaptureEnabled ? .on : .off
+        finderImageItem.state = ScreenshotPreferences.finderImageImportEnabled ? .on : .off
+        folderSettingsItem.isEnabled = false
+        switch screenshotWatcher.state {
+        case .disabled, .watching: screenshotReason.title = ""
+        case .targetIsNotFile(let target): screenshotReason.title = "保存先がファイルではありません（\(target)）"
+        case .folderMissing(let url): screenshotReason.title = "保存先が見つかりません: \(url.path)"
+        case .permissionDenied(let url):
+            screenshotReason.title = "アクセスが許可されていません: \(url.path)"
+            folderSettingsItem.isEnabled = true
+        }
+        screenshotReason.isHidden = screenshotReason.title.isEmpty
         updateShortcutLabels()
         updateOCRItems()
+        temporaryModeItem.state = store.isTemporaryMode ? .on : .off
         pauseItem.state = monitor.isPaused ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        holdSelectItem.state = QuickPastePreferences.loadHoldSelectEnabled() ? .on : .off
+        doubleCopyItem.state = QuickPastePreferences.loadDoubleCopyEditEnabled() ? .on : .off
+
+        let excludedCount = excludedAppsSettings.currentCount
+        excludedAppsItem.title = excludedCount > 0
+            ? "除外アプリの設定…（\(excludedCount) 件）"
+            : "除外アプリの設定…"
+
+        encryptionItem.state = store.persistence.isEncrypted ? .on : .off
+        if store.isTemporaryMode {
+            encryptionItem.title = "履歴を暗号化（一時履歴モード中は変更できません）"
+            encryptionItem.isEnabled = false
+        } else {
+            encryptionItem.title = "履歴を暗号化（AES-256）"
+            encryptionItem.isEnabled = true
+        }
 
         let policy = store.policy
         for item in maxItemsMenuItems {
@@ -306,6 +398,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func updateShortcutLabels() {
         apply(.panel, to: showItem)
         apply(.ocr, to: captureItem)
+        apply(.temporaryMode, to: temporaryModeItem)
     }
 
     /// 登録できていないキーは表記しない。他アプリに取られたままの表記を出すと、
@@ -357,6 +450,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         shortcutSettings.show()
     }
 
+    @objc private func openExcludedAppsSettings() {
+        excludedAppsSettings.show()
+    }
+
+    @objc private func toggleTemporaryMode() {
+        onToggleTemporaryMode()
+    }
+
+    @objc private func toggleEncryption() {
+        onToggleEncryption()
+    }
+
     @objc private func selectMaxItems(_ sender: NSMenuItem) {
         var policy = store.policy
         policy.maxItems = sender.tag == 0 ? nil : sender.tag
@@ -375,6 +480,22 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         panelController.toggle()
     }
 
+    @objc private func toggleScreenshot() {
+        ScreenshotPreferences.screenshotCaptureEnabled.toggle()
+        screenshotWatcher.refresh()
+    }
+
+    @objc private func toggleFinderImage() {
+        ScreenshotPreferences.finderImageImportEnabled.toggle()
+        monitor.isFinderImageImportEnabled = ScreenshotPreferences.finderImageImportEnabled
+    }
+
+    @objc private func openFolderSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     @objc private func togglePause() {
         monitor.isPaused.toggle()
     }
@@ -385,13 +506,25 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "履歴を消去しますか？"
-        alert.informativeText = "ピン留めされていない \(count) 件の履歴を削除します。この操作は取り消せません。"
+        alert.messageText = store.isTemporaryMode ? "一時履歴を消去しますか？" : "履歴を消去しますか？"
+        alert.informativeText = store.isTemporaryMode
+            ? "一時履歴のうちピン留めされていない \(count) 件を削除します。この操作は取り消せません。"
+            : "ピン留めされていない \(count) 件の履歴を削除します。この操作は取り消せません。"
         alert.addButton(withTitle: "消去")
         alert.addButton(withTitle: "キャンセル")
         if alert.runModal() == .alertFirstButtonReturn {
             store.clearUnpinned()
         }
+    }
+
+    @objc private func toggleHoldSelect() {
+        QuickPastePreferences.save(holdSelectEnabled: !QuickPastePreferences.loadHoldSelectEnabled())
+    }
+
+    @objc private func toggleDoubleCopy() {
+        let enabled = !QuickPastePreferences.loadDoubleCopyEditEnabled()
+        QuickPastePreferences.save(doubleCopyEditEnabled: enabled)
+        monitor.isDoubleCopyEditEnabled = enabled
     }
 
     @objc private func toggleLaunchAtLogin() {

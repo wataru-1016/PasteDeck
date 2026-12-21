@@ -13,8 +13,8 @@ struct KeyHintsView: View {
     private static let labelFontSize: Double = 12
     /// 「キー＋説明」の組どうしの間隔。組の内側（`itemSpacing`）より広く取って、
     /// どのキーがどの動作に対応しているかが間隔だけで読み取れるようにする
-    private static let groupSpacing: Double = 20
-    private static let itemSpacing: Double = 7
+    private static let groupSpacing: Double = 16
+    private static let itemSpacing: Double = 6
 
     private struct KeyHint: Identifiable {
         let key: String
@@ -28,6 +28,9 @@ struct KeyHintsView: View {
         [
             KeyHint(key: "↩", label: "貼り付け"),
             KeyHint(key: "⇧↩", label: Self.label(for: alternatePaste)),
+            KeyHint(key: "⌘C / ⌥↩", label: "コピー"),
+            KeyHint(key: "⌘D", label: "複数選択"),
+            KeyHint(key: "Space", label: "プレビュー"),
             KeyHint(key: "⌘1〜9", label: "番号で貼り付け"),
             KeyHint(key: "⌘E", label: "編集"),
             KeyHint(key: "⌘R", label: "文字を読む"),

@@ -53,10 +53,10 @@ final class OCRController {
         onStatusChange?(.working)
 
         // 数 MB の PNG を展開する間パネルが固まらないよう、読み込みだけ別スレッドで行う。
-        // persistence は値型なので他スレッドへ渡してよい（store 本体は渡さない）
-        let persistence = store.persistence
+        // flavorReader は Sendable なので他スレッドへ渡してよい（store 本体は渡さない）
+        let flavorReader = store.flavorReader
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let image = persistence.loadFlavors(id: item.id)
+            let image = flavorReader.loadFlavors(id: item.id)
                 .flatMap { flavors in CaptureRules.imageTypes.compactMap { flavors[$0] }.first }
                 .flatMap { Self.cgImage(from: $0) }
             DispatchQueue.main.async {

@@ -27,6 +27,8 @@ func runPasteRulesTests(_ t: TestHarness) {
 
         let name = PasteRules.imageFileName(createdAt: date, timeZone: zone)
         t.expect(name == "PasteDeck 2026-08-06 12.34.56.png", "実際の名前: \(name)")
+        let jpeg = PasteRules.imageFileName(createdAt: date, timeZone: zone, fileExtension: "jpg")
+        t.expect(jpeg == "PasteDeck 2026-08-06 12.34.56.jpg" && jpeg != name, "形式ごとに名前が異なる")
         // ":" は Finder では "/" として表示され、パスの区切りと紛らわしくなる
         t.expect(!name.contains(":"), "時刻の区切りに : を使わない")
     }

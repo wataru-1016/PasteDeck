@@ -1,6 +1,14 @@
 import CoreGraphics
 import Foundation
 
+/// 切り抜き後の寸法に対するリサイズ指定。
+public enum ImageResizeTarget: Equatable, Sendable {
+    case original
+    case percent(Int)
+    case width(Int)
+}
+
+
 /// 画像編集（⌘E）のルール（純粋関数のみ・テスト対象）。
 ///
 /// 座標系が 3 つあり、取り違えると「黒く塗ったつもりの場所がずれる」という
@@ -124,7 +132,7 @@ public enum ImageEditRules {
     /// 履歴へ残す価値のある描き込みか。ドラッグにならなかったクリックを弾く
     public static func isDrawable(_ stroke: ImageStroke) -> Bool {
         switch stroke.tool {
-        case .pen:
+        case .pen, .highlighter, .stamp:
             // 点を打っただけでも印にはなるため、1 点でも受け付ける
             return !stroke.points.isEmpty
         case .redaction, .mosaic, .rectangle, .ellipse:
@@ -208,6 +216,59 @@ public enum ImageEditRules {
         let clipped = rect.intersection(bounds)
         guard !clipped.isNull else { return false }
         return clipped.width >= minCropSide && clipped.height >= minCropSide
+    }
+
+    /// 切り抜き範囲外のスタンプも含めて数える。
+    public static func nextStampNumber(in edits: [ImageEdit]) -> Int {
+        strokes(in: edits).filter { $0.tool == .stamp }.count + 1
+    }
+
+    public static func stampDiameter(lineWidth: CGFloat) -> CGFloat { max(20, lineWidth * 6) }
+    public static func stampDiameter(lineWidth: CGFloat, in bounds: CGRect) -> CGFloat {
+        min(stampDiameter(lineWidth: lineWidth), bounds.width, bounds.height)
+    }
+    public static func stampFontSize(diameter: CGFloat, number: Int) -> CGFloat {
+        diameter * min(0.55, 1.4 / CGFloat(String(number).count))
+    }
+    public static func stampTextColor(for color: StrokeColor) -> StrokeColor {
+        (color.red * 0.299 + color.green * 0.587 + color.blue * 0.114) > 0.6 ? .black : StrokeColor(red: 1, green: 1, blue: 1)
+    }
+    public static func stampCenter(_ point: CGPoint, diameter: CGFloat, in bounds: CGRect) -> CGPoint {
+        let radius = min(diameter / 2, min(bounds.width, bounds.height) / 2)
+        return clamp(point, to: bounds.insetBy(dx: radius, dy: radius))
+    }
+    /// 現在の切り抜き寸法から出力寸法を決め、拡大と過大な画像の確保を防ぐ。
+    public static func resizedSize(_ size: CGSize, target: ImageResizeTarget) -> CGSize {
+        guard size.width.isFinite, size.height.isFinite,
+              size.width >= 1, size.height >= 1 else { return .zero }
+        let maximumWidth = Int(min(size.width.rounded(.down), CGFloat(maxEditablePixels)))
+        let requested: CGFloat
+        switch target {
+        case .original:
+            requested = size.width
+        case .percent(let percent):
+            requested = (size.width * CGFloat(min(max(percent, 1), 100)) / 100).rounded()
+        case .width(let width):
+            requested = CGFloat(max(width, 1))
+        }
+        let candidate = Int(min(max(requested, 1), CGFloat(maximumWidth)))
+        func height(for width: Int) -> Int {
+            let scaled = (size.height / size.width * CGFloat(width)).rounded()
+            return Int(min(max(scaled, 1), min(size.height.rounded(.down), CGFloat(maxEditablePixels))))
+        }
+        // 丸め後の縦横の積も上限以内に収める。
+        var lower = 1
+        var upper = candidate
+        while lower < upper {
+            let middle = lower + (upper - lower + 1) / 2
+            if middle <= maxEditablePixels / height(for: middle) { lower = middle }
+            else { upper = middle - 1 }
+        }
+        return CGSize(width: lower, height: height(for: lower))
+    }
+
+    public static func resizedSize(_ size: CGSize, width: Int?) -> CGSize {
+        resizedSize(size, target: width.map(ImageResizeTarget.width) ?? .original)
     }
 
     // MARK: - 座標変換

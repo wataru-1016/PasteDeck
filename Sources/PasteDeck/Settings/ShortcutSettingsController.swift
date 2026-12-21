@@ -66,7 +66,7 @@ final class ShortcutSettingsController: NSObject, NSWindowDelegate {
             onClose: { [weak self] in self?.window?.close() }
         )
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 400),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
