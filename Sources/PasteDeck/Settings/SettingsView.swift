@@ -201,7 +201,7 @@ struct SettingsView: View {
             } footer: {
                 if let issue = model.screenshotIssue {
                     Label(issue, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -314,7 +314,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
             Text(detail)
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -322,7 +322,7 @@ struct SettingsView: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
