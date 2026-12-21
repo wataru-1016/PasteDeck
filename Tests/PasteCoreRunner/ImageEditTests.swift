@@ -562,6 +562,18 @@ func runImageEditTests(_ t: TestHarness) {
         )
     }
 
+    t.run("数値欄に打った文字列をピクセル値として読む") { t in
+        t.expect(ImageEditRules.typedPixels("800") == 800, "数字だけならそのまま読む")
+        t.expect(
+            ImageEditRules.typedPixels(" 1,920 ") == 1920,
+            "桁区切りや前後の空白を付けて打っても読む"
+        )
+        t.expect(ImageEditRules.typedPixels("８００") == 800, "日本語入力の全角数字も読む")
+        t.expect(ImageEditRules.typedPixels("") == nil, "空なら値を変えない")
+        t.expect(ImageEditRules.typedPixels("abc") == nil, "数字でなければ値を変えない")
+        t.expect(ImageEditRules.typedPixels("12px") == nil, "数字以外が混ざれば値を変えない")
+    }
+
     t.run("モザイクのマス目は画像の大きさに合わせて決まる") { t in
         let small = ImageEditRules.mosaicBlockSize(forImageSize: CGSize(width: 120, height: 90))
         let medium = ImageEditRules.mosaicBlockSize(forImageSize: CGSize(width: 2880, height: 1800))

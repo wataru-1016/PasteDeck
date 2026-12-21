@@ -63,7 +63,10 @@ final class PanelViewModel: ObservableObject {
     /// 大きさの数値欄に入力しているか。打った数字が道具の切り替えに吸われないようにする
     @Published var isEditingImageTextSize = false
     @Published var isEditingImageWidth = false
-    @Published var imageResizeTarget: ImageResizeTarget = .original
+    @Published var imageResizeTarget: ImageResizeTarget = .original {
+        // 大きさを変えたら、直前の保存やコピーの失敗の知らせは古くなる（「大きすぎる」なら縮めれば済む）
+        didSet { imageEditError = nil }
+    }
     /// 寸法のボタンから開くリサイズ欄を出しているか。
     /// 開いている間は esc とキャンバスへのクリックが「欄を閉じる」に変わる
     @Published private(set) var isResizePanelOpen = false
@@ -82,6 +85,12 @@ final class PanelViewModel: ObservableObject {
     }
     func setResizePercent(_ percent: Int) {
         imageResizeTarget = percent == 100 ? .original : .percent(percent)
+    }
+    /// 書き出す幅をピクセルで指定する。幅の欄は画面から外れるときにも打った値を確定するため、
+    /// 編集を閉じたあとに届くことがある。閉じたあとは次の画像へ持ち越さないよう受け付けない
+    func setResizeWidth(_ width: Int) {
+        guard editingImage != nil else { return }
+        imageResizeTarget = .width(width)
     }
     /// 書き出す幅の、切り抜き後の幅に対する割合（%）。幅をピクセルで指定したときも
     /// スライダーと割合のボタンが追従するよう、指定のしかたに依らず実寸から求める
@@ -129,7 +138,11 @@ final class PanelViewModel: ObservableObject {
         }
     }
     /// 確定済みの操作。末尾から取り消す（⌘Z）
-    @Published private(set) var imageEdits: [ImageEdit] = []
+    @Published private(set) var imageEdits: [ImageEdit] = [] {
+        // 描き込みや取り消しをしたら、直前の保存やコピーの失敗の知らせは古くなる。
+        // 知らせは画像の上に重ねて出すため、残すと画像の上端を隠し続ける
+        didSet { imageEditError = nil }
+    }
     /// ドラッグ中の操作。離すまで `imageEdits` には入れない
     @Published private(set) var imageDraft: ImageEdit?
     /// 文字を書き込む位置（画像座標）。nil なら入力していない
@@ -629,7 +642,6 @@ final class PanelViewModel: ObservableObject {
     func undoImageEdit() {
         guard !imageEdits.isEmpty else { return }
         imageEdits.removeLast()
-        imageEditError = nil
     }
 
     /// - Parameter mode: 上書き（元のアイテムを書き換える）か、新規（元を残して増やす）か

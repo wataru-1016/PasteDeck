@@ -79,6 +79,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
+        // パネルは前面アプリをアクティブにしたまま出すので、このアプリは常に非アクティブ。
+        // AppKit は既定で非アクティブなアプリの窓にツールチップを出さず、
+        // 道具の名前やキーの案内（`.help`）がどこにも出なくなる
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         // isFloatingPanel = true は level を .floating へ上書きするため使わない
 
         // 中身は contentView に直接せず、入れ物の NSView に「上端固定」でぶら下げる。

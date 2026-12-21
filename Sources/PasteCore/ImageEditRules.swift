@@ -129,6 +129,15 @@ public enum ImageEditRules {
         return String(singleLine.prefix(maxTextLength))
     }
 
+    /// 数値欄（幅・文字サイズ）に打った文字列をピクセル値として読む。読めなければ nil で、
+    /// そのときは値を変えない。癖で付けた桁区切り（,）と空白は無視し、
+    /// 日本語入力のまま打った全角数字も受け付ける。範囲への丸めは受け取る側で行う
+    public static func typedPixels(_ text: String) -> Int? {
+        let halfWidth = text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text
+        let digits = halfWidth.filter { !$0.isWhitespace && $0 != "," }
+        return Int(digits)
+    }
+
     /// 履歴へ残す価値のある描き込みか。ドラッグにならなかったクリックを弾く
     public static func isDrawable(_ stroke: ImageStroke) -> Bool {
         switch stroke.tool {

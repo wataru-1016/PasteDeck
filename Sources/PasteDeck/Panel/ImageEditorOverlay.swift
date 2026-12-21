@@ -255,16 +255,20 @@ struct ImageEditorOverlay: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // 知らせは画像の上に重ね、出入りでキャンバスの大きさを変えない
+        // 知らせは画像の上に重ね、出入りでキャンバスの大きさを変えない。
+        // 重なった部分からも描き始められるよう、クリックは下のキャンバスへ通す
         .overlay(alignment: .top) {
             if viewModel.editingImage != nil, let error = viewModel.imageEditError {
-                warning(error).padding(.top, 12)
+                warning(error)
+                    .padding(.top, 12)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomTrailing) {
             if let feedback = viewModel.imageExportFeedback {
                 toast(feedback, systemImage: "checkmark.circle.fill", tint: .green)
                     .padding(12)
+                    .allowsHitTesting(false)
             }
         }
     }

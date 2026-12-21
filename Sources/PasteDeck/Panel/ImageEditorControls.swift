@@ -160,10 +160,16 @@ struct ImageNumberField: View {
     @Binding var isEditing: Bool
 
     @FocusState private var focused: Bool
+    /// 打っている途中の文字列。値へ書き込むのは確定したときだけ。
+    ///
+    /// 数値を TextField に直接結ぶと、確定する前に欄が画面から外れたとき
+    /// （欄の外を押してリサイズ欄を閉じた、ボタンで道具を替えた）に打った値が捨てられる。
+    /// 文字列を自前で持ち、外れる時点でも明示的に確定する
+    @State private var text = ""
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-        TextField("", value: value, format: .number)
+        TextField("", text: $text)
             .textFieldStyle(.plain)
             .font(.system(size: 12).monospacedDigit())
             .multilineTextAlignment(.trailing)
@@ -173,12 +179,36 @@ struct ImageNumberField: View {
             .background(shape.fill(Color.primary.opacity(0.07)))
             .overlay(shape.stroke(focused ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: focused ? 1.5 : 1))
             .focused($focused)
+            .onAppear { text = Self.format(value.wrappedValue) }
             .onSubmit { focused = false }
-            .onChange(of: focused) { _, isFocused in isEditing = isFocused }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { commit() }
+                isEditing = isFocused
+            }
             // キー操作側（esc / ↩）からフォーカスを外させる。外れた時点で打った値が確定する
             .onChange(of: isEditing) { _, editing in
                 if !editing { focused = false }
             }
+            // スライダーや ▲▼ で値が変わったら表示を追従させる。打っている途中は上書きしない
+            .onChange(of: value.wrappedValue) { _, newValue in
+                if !focused { text = Self.format(newValue) }
+            }
+            .onDisappear { commit() }
+    }
+
+    /// 打った文字列を値として確定し、表示を確定後の値（範囲へ丸めたもの）に揃える。
+    /// 読めない文字列や値が変わらないときは書き込まない（割合での指定を幅の指定に変えない）
+    private func commit() {
+        if let typed = ImageEditRules.typedPixels(text), typed != value.wrappedValue {
+            value.wrappedValue = typed
+        }
+        text = Self.format(value.wrappedValue)
+    }
+
+    /// 桁区切りは付けない。区切りの記号は地域の設定で変わり（1,920 / 1.920）、
+    /// 読み戻すときに取り違えるため。隣の寸法の表示（1920 × 1080）とも揃う
+    private static func format(_ number: Int) -> String {
+        String(number)
     }
 }
 
@@ -276,7 +306,7 @@ struct ImageResizePanel: View {
     private var outputWidth: Binding<Int> {
         Binding(
             get: { Int(viewModel.imageOutputSize.width) },
-            set: { viewModel.imageResizeTarget = .width($0) }
+            set: { viewModel.setResizeWidth($0) }
         )
     }
 

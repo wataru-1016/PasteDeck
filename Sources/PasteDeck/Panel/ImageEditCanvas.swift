@@ -127,13 +127,15 @@ struct ImageEditCanvas: View {
         .padding(.vertical, 3)
         .background(Capsule().fill(.regularMaterial))
 
-        // 案内は重ねるだけにして、欄の位置（＝確定後の文字の位置）を動かさない
+        // 案内は重ねるだけにして、欄の位置（＝確定後の文字の位置）を動かさない。
+        // 案内の下にあるキャンバスも押せるよう、クリックは通す
         return field
             .overlay(alignment: hintAbove ? .topLeading : .bottomLeading) {
                 hint
                     .fixedSize()
                     .alignmentGuide(.top) { $0[.bottom] + Self.keyHintGap }
                     .alignmentGuide(.bottom) { $0[.top] - Self.keyHintGap }
+                    .allowsHitTesting(false)
             }
             .offset(x: point.x, y: point.y)
             .onAppear { focusSoon() }
