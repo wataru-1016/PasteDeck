@@ -56,27 +56,25 @@ struct KeyHintsView: View {
         }
     }
 
-    /// コマンドパレットは右ペインで常に概要を見せているため、Space は「拡大」になる
+    /// 右ペインで常に概要を見せているスタイルでは、Space はそれを広げる「拡大」になる。
+    /// 右ペインの無いスタイル（下端バー・コンパクトパレット）では、そのまま「プレビュー」
     private static func previewLabel(for style: PanelStyle) -> String {
-        switch style {
-        case .bottomBar: return "プレビュー"
-        case .commandPalette: return "拡大"
-        }
+        style.showsPreviewPane ? "拡大" : "プレビュー"
     }
 
     var body: some View {
         Group {
-            switch style {
-            case .bottomBar:
-                hintRow(hints)
-            case .commandPalette:
+            if style.isFloatingDialog {
                 // パレットの幅（840pt）では 1 行に並べると後ろの組が見切れ、
                 // スクロールの目印も出ないため続きに気づけない。半分ずつ 2 段に折り返す
+                // （コンパクトパレットはキーヒント自体を出さない）
                 let half = (hints.count + 1) / 2
                 VStack(alignment: .leading, spacing: Self.rowSpacing) {
                     hintRow(Array(hints.prefix(half)))
                     hintRow(Array(hints.dropFirst(half)))
                 }
+            } else {
+                hintRow(hints)
             }
         }
         .lineLimit(1)

@@ -87,13 +87,25 @@ struct KindFilterBar: View {
 /// ピン留めした項目だけに絞り込むチップ
 struct PinnedFilterChip: View {
     @ObservedObject var viewModel: PanelViewModel
+    /// 「ピン留め」の文字を出すか。コンパクトパレットは幅を詰めるためアイコンだけにする
+    var showsTitle = true
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
         Button {
             viewModel.pinnedOnly.toggle()
         } label: {
-            Label("ピン留め", systemImage: "pin.fill")
+            // 文字を出すときは従来の Label のまま。アイコンだけのときにだけ見せ方を変え、
+            // ほかの表示スタイルの見た目には触れない。アイコンだけにしても、
+            // 読み上げには Label の題（「ピン留め」）がそのまま使われる
+            Group {
+                if showsTitle {
+                    Label("ピン留め", systemImage: "pin.fill")
+                } else {
+                    Label("ピン留め", systemImage: "pin.fill")
+                        .labelStyle(.iconOnly)
+                }
+            }
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -163,13 +175,18 @@ struct VisibleCountLabel: View {
 /// 一時履歴モード中であることを知らせる帯
 struct TemporaryModeBanner: View {
     @ObservedObject var viewModel: PanelViewModel
+    /// 狭い窓（コンパクトパレット）か。短い文にし、それでも足りなければ文の末尾を省略して
+    /// 「通常履歴に戻す」ボタンを潰さない（ほかの表示は幅が足りているため、従来の文と並べ方のまま）
+    var isCompact = false
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "eye.slash.fill")
                 .font(.system(size: 10, weight: .semibold))
-            Text("一時履歴モード中 — 普段の履歴は隠されています（終了時に一時履歴を破棄）")
+            Text(isCompact
+                 ? "一時履歴モード中（終了時に破棄）"
+                 : "一時履歴モード中 — 普段の履歴は隠されています（終了時に一時履歴を破棄）")
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -181,6 +198,8 @@ struct TemporaryModeBanner: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .background(Capsule().fill(palette?.controlFill ?? Color.white.opacity(0.18)))
+            .fixedSize(horizontal: isCompact, vertical: false)
+            .layoutPriority(isCompact ? 1 : 0)
         }
         .foregroundStyle(palette?.temporaryModeText ?? Color.purple)
         .padding(.horizontal, 20)
@@ -192,6 +211,9 @@ struct TemporaryModeBanner: View {
 /// 複数選択の件数と、まとめ操作の結果を出す帯
 struct SelectionStatusBar: View {
     @ObservedObject var viewModel: PanelViewModel
+    /// 狭い窓（コンパクトパレット）か。長い案内は短い文にし、それでも足りなければ文の末尾を
+    /// 省略して「解除」ボタンを潰さない
+    var isCompact = false
     @Environment(\.paletteColors) private var palette
 
     /// 出すべき内容があるか。ルートビューが帯ごと出し入れするのに使う
@@ -202,7 +224,9 @@ struct SelectionStatusBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if let feedback = viewModel.actionFeedback {
-                Text(feedback)
+                Text(isCompact && feedback == PanelViewModel.mixedCopyFeedback
+                     ? PanelViewModel.mixedCopyFeedbackShort
+                     : feedback)
             } else {
                 let sequential = { if case .sequential = viewModel.markedPlan { return true }; return false }()
                 Text(sequential
@@ -210,7 +234,10 @@ struct SelectionStatusBar: View {
                      : "\(viewModel.markedIDs.count) 件選択中（↩ まとめて貼り付け / ⌘C コピー / esc 解除）")
             }
             Spacer(minLength: 4)
-            Button("解除") { viewModel.clearMarks() }.buttonStyle(.plain)
+            Button("解除") { viewModel.clearMarks() }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: isCompact, vertical: false)
+                .layoutPriority(isCompact ? 1 : 0)
         }
         .font(.caption)
         .lineLimit(1)
@@ -253,6 +280,9 @@ struct PanelHintBar: View {
 /// 表示できる履歴が無いときの案内
 struct PanelEmptyState: View {
     @ObservedObject var viewModel: PanelViewModel
+    /// 小さな窓（コンパクトパレット）か。長い検索語で題が折り返しても、
+    /// 中央にそろえて 2 行までに抑え、リストの高さからはみ出さないようにする
+    var isCompact = false
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
@@ -274,6 +304,9 @@ struct PanelEmptyState: View {
             Text(message.title)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+                .multilineTextAlignment(isCompact ? .center : .leading)
+                .lineLimit(isCompact ? 2 : nil)
+                .padding(.horizontal, isCompact ? 16 : 0)
             if let subtitle = message.subtitle {
                 Text(subtitle)
                     .font(.caption)

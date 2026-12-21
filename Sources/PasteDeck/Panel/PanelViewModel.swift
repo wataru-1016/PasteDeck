@@ -9,6 +9,10 @@ final class PanelViewModel: ObservableObject {
     @Published private(set) var isHoldSelecting = false
     @Published private(set) var markedIDs: [UUID] = []
     @Published private(set) var actionFeedback: String?
+    /// テキストと画像・ファイルが混ざった複数選択を ⌘C でまとめてコピーしようとしたときの案内
+    static let mixedCopyFeedback = "テキストと画像・ファイルが混在しているためまとめてコピーできません（↩ で順番に貼り付けできます）"
+    /// 同じ案内の短い文。コンパクトパレットの狭い帯でも、肝心の「↩ で順番に貼り付け」まで読めるようにする
+    static let mixedCopyFeedbackShort = "混在のためまとめてコピー不可（↩ で順番に貼り付け）"
     @Published var query = "" { didSet { if query != oldValue { onHoldInteraction?() } } }
     @Published var pinnedOnly = false
     @Published var selectedKind: ItemKind?
@@ -119,6 +123,7 @@ final class PanelViewModel: ObservableObject {
     /// 現在の状態に応じたパネルの高さモード
     var panelHeightMode: PanelHeightMode {
         if isImageEditing { return .imageEditing }
+        if editingItem != nil { return .textEditing }
         if isPreviewing { return .preview }
         return .compact
     }
@@ -304,7 +309,7 @@ final class PanelViewModel: ObservableObject {
     func copySelected(alternate: Bool) {
         if !markedItems.isEmpty {
             if case .sequential = markedPlan {
-                actionFeedback = "テキストと画像・ファイルが混在しているためまとめてコピーできません（↩ で順番に貼り付けできます）"
+                actionFeedback = Self.mixedCopyFeedback
                 return
             }
             onCopyMultiple?(markedItems, alternate)

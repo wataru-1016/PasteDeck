@@ -11,7 +11,8 @@ struct PaletteItemRow: View {
     let quickPasteKey: String?
     @ObservedObject var viewModel: PanelViewModel
 
-    private static let rowHeight: CGFloat = 44
+    /// 行の高さ。コンパクトパレットの窓の高さの計算（`PanelLayout.paletteListHeight`）にも使う
+    static let rowHeight: CGFloat = 44
     /// キー表記の列の幅。10 行目以降は表記が無くなるため、列の幅だけ残して
     /// アイコンと要約の位置がずれないようにする
     private static let keyColumnWidth: CGFloat = 32
@@ -26,7 +27,11 @@ struct PaletteItemRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         return HStack(spacing: 8) {
-            keyColumn
+            // コンパクトパレットはキーの列ごと出さず、行をアプリアイコンから始める
+            // （⌘1〜⌘9 での貼り付けは PanelController が受けるので、表示を省いても効く）
+            if viewModel.panelStyle.showsQuickPasteKeys {
+                keyColumn
+            }
             if let markOrder {
                 Text("\(markOrder)")
                     .font(.caption2.weight(.bold))
@@ -84,6 +89,28 @@ struct PaletteItemRow: View {
                 .foregroundStyle(item.kind == .link ? colors.linkTint : colors.primaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            metaLine
+                .font(.caption2)
+                .foregroundStyle(colors.secondaryText)
+                .lineLimit(1)
+        }
+    }
+
+    /// 補助の文字（アプリ名・経過時間・大きさ）
+    @ViewBuilder
+    private var metaLine: some View {
+        if viewModel.panelStyle.isCompactLayout {
+            // 狭い窓では、別々の Text を並べるとそれぞれが少しずつ切れて読めなくなる。
+            // 1 本の文にして、末尾から省略する
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text([
+                    item.sourceAppName ?? "不明なアプリ",
+                    ItemDisplay.relativeFormatter.localizedString(for: item.createdAt, relativeTo: context.date),
+                    ItemDisplay.metaLabel(for: item),
+                ].joined(separator: " ・ "))
+                .truncationMode(.tail)
+            }
+        } else {
             HStack(spacing: 4) {
                 Text(item.sourceAppName ?? "不明なアプリ")
                 Text("・")
@@ -93,15 +120,13 @@ struct PaletteItemRow: View {
                 Text("・")
                 Text(ItemDisplay.metaLabel(for: item))
             }
-            .font(.caption2)
-            .foregroundStyle(colors.secondaryText)
-            .lineLimit(1)
         }
     }
 
     @ViewBuilder
     private var trailing: some View {
-        if isHovering {
+        // コンパクトパレットは操作ボタンを出さない。ホバー中も右端はピンと種別の印のまま
+        if isHovering && viewModel.panelStyle.showsHoverActions {
             ItemHoverActions(item: item, viewModel: viewModel)
         } else {
             HStack(spacing: 6) {

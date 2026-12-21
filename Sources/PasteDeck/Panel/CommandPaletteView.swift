@@ -1,11 +1,14 @@
 import PasteCore
 import SwiftUI
 
-/// コマンドパレット表示のルートビュー。
+/// コマンドパレット表示のルートビュー（通常とコンパクトの両方）。
 ///
 /// 上に検索欄と絞り込み、左に縦リスト、右に選択中の項目の概要を並べる。
 /// 開いた直後から 3 つとも出しておき、検索・⌘1〜⌘9・↑ ↓ と ↩ がそのまま使えるようにする。
-/// 編集画面とクイックプレビュー（拡大プレビュー）は、下端バーと同じくダイアログ全体に重ねる
+/// 編集画面とクイックプレビュー（拡大プレビュー）は、下端バーと同じくダイアログ全体に重ねる。
+///
+/// コンパクトパレットでは、上部のアイコン・右ペイン・下端のキーヒント・行の操作ボタンを出さず、
+/// 縦リストを窓の幅いっぱいに使う。どれを出すかは `PanelStyle` の性質で決める
 struct CommandPaletteView: View {
     @ObservedObject var viewModel: PanelViewModel
     @FocusState private var searchFocused: Bool
@@ -13,6 +16,7 @@ struct CommandPaletteView: View {
 
     /// 外観（ライト / ダーク）に合わせた配色。値は `PaletteColors` にまとめてある
     private var colors: PaletteColors { PaletteColors.resolve(colorScheme) }
+    private var style: PanelStyle { viewModel.panelStyle }
 
     private static let cornerRadius: CGFloat = 16
     /// 左の縦リストの幅。右のプレビューに残りを回す
@@ -23,17 +27,19 @@ struct CommandPaletteView: View {
         VStack(spacing: 0) {
             header
             if viewModel.isTemporaryMode {
-                TemporaryModeBanner(viewModel: viewModel)
+                TemporaryModeBanner(viewModel: viewModel, isCompact: style.isCompactLayout)
             }
             if SelectionStatusBar.isVisible(for: viewModel) {
-                SelectionStatusBar(viewModel: viewModel)
+                SelectionStatusBar(viewModel: viewModel, isCompact: style.isCompactLayout)
             }
             horizontalSeparator
             // 帯が増えた分はここが縮んで吸収する。窓の高さは変えない
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            horizontalSeparator
-            PanelHintBar(viewModel: viewModel)
+            if style.showsKeyHints {
+                horizontalSeparator
+                PanelHintBar(viewModel: viewModel)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // 色を変えるのはパレットの中身だけ。下の overlay（編集画面・拡大プレビュー）は
@@ -68,7 +74,7 @@ struct CommandPaletteView: View {
     private var horizontalSeparator: some View {
         Rectangle()
             .fill(colors.separator)
-            .frame(height: 1)
+            .frame(height: PanelLayout.paletteSeparatorThickness)
     }
 
     private var shape: RoundedRectangle {
@@ -90,25 +96,43 @@ struct CommandPaletteView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Image(systemName: "square.stack.fill")
-                    .foregroundStyle(colors.accent)
+                if style.showsHeaderIcon {
+                    Image(systemName: "square.stack.fill")
+                        .foregroundStyle(colors.accent)
+                }
                 PanelSearchField(query: $viewModel.query, focus: $searchFocused, width: nil)
-                VisibleCountLabel(viewModel: viewModel)
+                if style.showsVisibleCount {
+                    VisibleCountLabel(viewModel: viewModel)
+                }
+                // コンパクトでは一時履歴のチップを検索欄の右に置く。一時履歴モード中に
+                // チップへ文字が付いて広がった分は、検索欄が縮んで吸収する
+                if style.placesTemporaryModeChipBesideSearch {
+                    TemporaryModeChip(viewModel: viewModel)
+                }
             }
 
             HStack(spacing: 7) {
                 KindFilterBar(viewModel: viewModel)
-                KeycapView(key: "Tab")
-                PinnedFilterChip(viewModel: viewModel)
+                // キーの表示を省いても、Tab と ⇧⌘P は PanelController が受けるので効く
+                if style.showsFilterKeycaps {
+                    KeycapView(key: "Tab")
+                }
+                PinnedFilterChip(viewModel: viewModel, showsTitle: style.showsPinnedChipTitle)
                 // 押す前にキーが分かるよう、ボタンのすぐ横にも出す
-                KeycapView(key: "⇧⌘P")
+                if style.showsFilterKeycaps {
+                    KeycapView(key: "⇧⌘P")
+                }
                 Spacer(minLength: 8)
-                TemporaryModeChip(viewModel: viewModel)
+                if !style.placesTemporaryModeChipBesideSearch {
+                    TemporaryModeChip(viewModel: viewModel)
+                }
             }
         }
         .padding(.horizontal, Self.horizontalPadding)
         .padding(.top, 14)
         .padding(.bottom, 10)
+        // コンパクトでは窓の高さを「上部 + リスト 5 行ぶん」で計算しているため、上部の高さを固定する
+        .frame(height: style.isCompactLayout ? PanelLayout.compactHeaderHeight : nil)
     }
 
     // MARK: - 縦リストとプレビュー
@@ -116,24 +140,27 @@ struct CommandPaletteView: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.visible.isEmpty {
-            PanelEmptyState(viewModel: viewModel)
-        } else {
+            PanelEmptyState(viewModel: viewModel, isCompact: style.isCompactLayout)
+        } else if style.showsPreviewPane {
             HStack(spacing: 0) {
                 itemList
                     .frame(width: Self.listWidth)
                 Rectangle()
                     .fill(colors.separator)
-                    .frame(width: 1)
+                    .frame(width: PanelLayout.paletteSeparatorThickness)
                 previewPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        } else {
+            // 右ペインを出さないときは、ビューごと作らない（選び直すたびの読み込みも走らない）
+            itemList
         }
     }
 
     private var itemList: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: PanelLayout.paletteRowSpacing) {
                     // ⌘1〜⌘9 は表示中の並びで数えるため、位置ごと渡す。
                     // 検索で絞り込むと、絞り込んだ結果の先頭が ⌘1 になる
                     ForEach(Array(viewModel.visible.enumerated()), id: \.element.id) { index, item in
@@ -147,7 +174,7 @@ struct CommandPaletteView: View {
                         .id(item.id)
                     }
                 }
-                .padding(8)
+                .padding(PanelLayout.paletteListPadding)
             }
             .onChange(of: viewModel.selectedID) {
                 guard let id = viewModel.selectedID else { return }

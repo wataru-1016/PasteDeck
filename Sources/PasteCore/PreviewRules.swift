@@ -4,6 +4,9 @@ import Foundation
 public enum PanelHeightMode: Equatable, Sendable {
     case compact
     case preview
+    /// ⌘E のテキスト編集中。下端バーと通常のコマンドパレットでは大きさを変えないが、
+    /// コンパクトパレットは小さすぎて編集欄が収まらないため、この間だけ広げる
+    case textEditing
     case imageEditing
 }
 

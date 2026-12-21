@@ -1,7 +1,7 @@
 import PasteCore
 import SwiftUI
 
-/// パネルのルートビュー。表示スタイルに合わせて、下端バーとコマンドパレットを出し分ける
+/// パネルのルートビュー。表示スタイルに合わせて、下端バーとコマンドパレット（通常・コンパクト）を出し分ける
 struct PanelRootView: View {
     @ObservedObject var viewModel: PanelViewModel
 
@@ -9,7 +9,8 @@ struct PanelRootView: View {
         switch viewModel.panelStyle {
         case .bottomBar:
             PanelView(viewModel: viewModel)
-        case .commandPalette:
+        case .commandPalette, .compactPalette:
+            // コンパクトパレットは同じビューを、右ペインやキーヒントを除いた形で使う
             CommandPaletteView(viewModel: viewModel)
         }
     }

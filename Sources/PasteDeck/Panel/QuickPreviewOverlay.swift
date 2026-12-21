@@ -164,11 +164,11 @@ struct QuickPreviewOverlay: View {
 
     /// 前後の項目へ移るボタンの矢印。並びの向き（横か縦か）に合わせる
     private var previousSymbolName: String {
-        viewModel.panelStyle == .commandPalette ? "chevron.up" : "chevron.left"
+        viewModel.panelStyle.isVerticalList ? "chevron.up" : "chevron.left"
     }
 
     private var nextSymbolName: String {
-        viewModel.panelStyle == .commandPalette ? "chevron.down" : "chevron.right"
+        viewModel.panelStyle.isVerticalList ? "chevron.down" : "chevron.right"
     }
 
     private var footerHints: String {

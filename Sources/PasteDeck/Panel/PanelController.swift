@@ -9,8 +9,8 @@ private final class KeyablePanel: NSPanel {
 }
 
 /// 履歴パネルの表示・非表示とキーボード操作を管理する。
-/// 表示スタイルは 2 つあり、下端バーは画面下からスライドイン、コマンドパレットは
-/// 画面中央やや上にフェードインする。どちらも同じ窓と ViewModel を使い回す。
+/// 表示スタイルは 3 つあり、下端バーは画面下からスライドイン、コマンドパレット
+/// （通常とコンパクト）は画面中央やや上にフェードインする。どれも同じ窓と ViewModel を使い回す。
 /// .nonactivatingPanel を使い、前面アプリをアクティブなまま保つのが貼り付けの要。
 final class PanelController: NSObject, NSWindowDelegate {
     private static let panelHeight: CGFloat = 340
@@ -52,6 +52,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var activeStyle: PanelStyle = .bottomBar
     /// コマンドパレットを開いたときの枠。画像編集で広げたあと、ここへ戻す
     private var paletteBaseFrame: NSRect = .zero
+    /// コンパクトパレットで、拡大プレビューとテキスト編集の間だけ広げる枠
+    /// （通常のコマンドパレットと同じ大きさ）。開いたときと同じ画面から計算して覚えておく
+    private var paletteExpandedFrame: NSRect = .zero
 
     /// 貼り付け実行時の処理。AppDelegate が設定する
     var onPaste: ((ClipboardItem, _ alternate: Bool) -> Void)?
@@ -220,7 +223,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         switch activeStyle {
         case .bottomBar:
             showBottomBar(in: screen.visibleFrame)
-        case .commandPalette:
+        case .commandPalette, .compactPalette:
             showPalette(in: screen.visibleFrame)
         }
     }
@@ -253,9 +256,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     /// コマンドパレットは画面の中ほどに浮かぶため、スライドではなくその場でフェードインする。
-    /// 枠は最初から最終の位置に置くので、隣の画面へ映り込むことはない
+    /// 枠は最初から最終の位置に置くので、隣の画面へ映り込むことはない。
+    /// コンパクトパレットも同じ開き方で、枠だけが小さい
     private func showPalette(in visibleFrame: NSRect) {
-        let frame = PanelLayout.paletteFrame(in: visibleFrame)
+        paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame)
+        let frame = activeStyle.expandsForOverlays
+            ? PanelLayout.compactPaletteFrame(in: visibleFrame)
+            : paletteExpandedFrame
         paletteBaseFrame = frame
 
         viewModel.panelWillShow()
@@ -293,7 +300,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             var downFrame = panel.frame
             downFrame.size.height = Self.collapsedHeight
             animate(to: downFrame, duration: Self.hideDuration, completion: finish)
-        case .commandPalette:
+        case .commandPalette, .compactPalette:
             fade(to: 0, duration: Self.hideDuration, completion: finish)
         }
     }
@@ -349,7 +356,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         if viewModel.isPreviewing {
             return handlePreviewKey(event, modifiers: modifiers)
         }
-        // 選択の移動は、下端バーが ← →、コマンドパレットが ↑ ↓。
+        // 選択の移動は、横に並ぶ下端バーが ← →、縦に並ぶパレット（通常・コンパクト）が ↑ ↓。
         // 使わないほうの矢印は検索欄へ通し、カーソル移動に使えるようにする
         if let delta = PanelLayout.selectionDelta(forKeyCode: event.keyCode, style: activeStyle) {
             viewModel.moveSelection(delta)
@@ -604,7 +611,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// 高さモードに応じたパネルの高さ。画面をはみ出さない範囲で計算する
     private static func height(for mode: PanelHeightMode, inside visibleFrame: NSRect) -> CGFloat {
         switch mode {
-        case .compact:
+        case .compact, .textEditing:
+            // テキスト編集は従来どおり、通常の高さのまま重ねる
             return panelHeight
         case .preview:
             let preferred = max(visibleFrame.height * previewHeightRatio, minPreviewPanelHeight)
@@ -621,7 +629,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         switch activeStyle {
         case .bottomBar:
             setBottomBarHeight(for: mode)
-        case .commandPalette:
+        case .commandPalette, .compactPalette:
             setPaletteSize(for: mode)
         }
     }
@@ -653,14 +661,18 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// コマンドパレットは画像編集の間だけ大きくし、終わったら開いたときの枠へ戻す。
     /// 道具 10 個とキャンバスは元の大きさに収まらないため。
-    /// 拡大プレビュー（Space / ⌘Y）とテキスト編集は、元の大きさのままダイアログ全体に重ねる
+    /// 拡大プレビュー（Space / ⌘Y）とテキスト編集は、通常のパレットでは元の大きさのまま
+    /// ダイアログ全体に重ねる。コンパクトパレットは小さすぎて読めないため、その間だけ
+    /// 通常のパレットの大きさへ広げる（上端はそろえてあるので、下と左右にだけ広がる）
     private func setPaletteSize(for mode: PanelHeightMode) {
         let target: NSRect
         switch mode {
         case .imageEditing:
             guard let screen = panel.screen ?? screenWithMouse() else { return }
             target = PanelLayout.paletteEditingFrame(in: screen.visibleFrame)
-        case .compact, .preview:
+        case .preview, .textEditing:
+            target = activeStyle.expandsForOverlays ? paletteExpandedFrame : paletteBaseFrame
+        case .compact:
             target = paletteBaseFrame
         }
         guard target != panel.frame else { return }

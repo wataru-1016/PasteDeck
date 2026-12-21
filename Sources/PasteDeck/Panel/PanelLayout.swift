@@ -20,6 +20,28 @@ enum PanelLayout {
     static let paletteEditingHeightRatio: CGFloat = 0.88
     static let minPaletteEditingHeight: CGFloat = 720
 
+    /// パレットの縦リストの行間と、リストの周りの余白
+    static let paletteRowSpacing: CGFloat = 2
+    static let paletteListPadding: CGFloat = 8
+
+    /// コンパクトパレットの幅。上部 2 段目（種別チップとピンのチップ（アイコンだけ））が切れない
+    /// 範囲で、縦リストの 1 列ぶん（通常のパレットの左列と同じ 360pt）まで詰める。
+    /// AppKit の文字幅で測った概算では、2 段目は左右の余白込みで約 322pt（種別チップ 251 +
+    /// 間隔 7 + ピン 32 + 余白 32）で、38pt ほど余る。一時履歴のチップは検索欄の右に置き、
+    /// 一時履歴モード中にチップが広がった分（約 77pt）は検索欄が縮んで吸収する。
+    /// 一時履歴モードの帯と複数選択の帯は、この幅では短い文に替える（`TemporaryModeBanner` /
+    /// `SelectionStatusBar` の `isCompact`）
+    static let compactPaletteWidth: CGFloat = 360
+    /// コンパクトパレットで一度に見せる行の数
+    static let compactListRowCount = 5
+    /// コンパクトパレットの上部（検索欄と絞り込みの 2 段）の高さ。中身はおよそ 85pt
+    /// （上の余白 14 + 検索欄の段 28 + 段の間 8 + チップの段 25 + 下の余白 10）。
+    /// 一時履歴のチップ（約 23pt）は検索欄（28pt）より低いので、1 段目に移しても高さは変わらない。
+    /// 窓の高さをこの値から計算するため、コンパクトでは上部をこの高さに固定する
+    static let compactHeaderHeight: CGFloat = 88
+    /// 区切り線の太さ
+    static let paletteSeparatorThickness: CGFloat = 1
+
     private static let leftArrowKeyCode: UInt16 = 123
     private static let rightArrowKeyCode: UInt16 = 124
     private static let downArrowKeyCode: UInt16 = 125
@@ -30,6 +52,41 @@ enum PanelLayout {
     static func paletteFrame(in visibleFrame: NSRect) -> NSRect {
         let size = fittedSize(paletteSize, in: visibleFrame)
         let top = visibleFrame.maxY - visibleFrame.height * paletteTopInsetRatio
+        let proposed = NSRect(
+            x: visibleFrame.midX - size.width / 2,
+            y: top - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// コンパクトパレットのリストの高さ。行の高さ・行間・余白から、`rows` 行ぶんを計算する
+    static func paletteListHeight(rows: Int) -> CGFloat {
+        let count = CGFloat(max(rows, 1))
+        return count * PaletteItemRow.rowHeight
+            + (count - 1) * paletteRowSpacing
+            + paletteListPadding * 2
+    }
+
+    /// コンパクトパレットの窓の高さ（上部 + 区切り線 + リスト 5 行ぶん）。
+    /// 一時履歴モードや複数選択の帯が出ている間は、帯の分だけリストが縮む（窓は伸ばさない。
+    /// 帯のたびに窓を伸縮させると、拡大プレビューや編集で広げて戻す動きと競合するため）
+    static var compactPaletteHeight: CGFloat {
+        compactHeaderHeight + paletteSeparatorThickness + paletteListHeight(rows: compactListRowCount)
+    }
+
+    /// 開いたときのコンパクトパレットの枠。上端は通常のコマンドパレットの枠とそろえる。
+    /// 拡大プレビューやテキスト編集で通常の大きさへ広げても、上端が動かないようにするため
+    static func compactPaletteFrame(in visibleFrame: NSRect) -> NSRect {
+        let fitted = fittedSize(
+            CGSize(width: compactPaletteWidth, height: compactPaletteHeight),
+            in: visibleFrame
+        )
+        // 先に整数へそろえておく。`clamped` の丸めで高さだけが切り捨てられると、
+        // 上端が通常の枠より 1pt 下がることがある
+        let size = CGSize(width: fitted.width.rounded(.down), height: fitted.height.rounded(.down))
+        let top = paletteFrame(in: visibleFrame).maxY
         let proposed = NSRect(
             x: visibleFrame.midX - size.width / 2,
             y: top - size.height,
@@ -56,16 +113,15 @@ enum PanelLayout {
     }
 
     /// 選択を前後へ動かすキーなら移動量を返す。スタイルごとに並びの向きが違うため、
-    /// 下端バーは ← →、コマンドパレットは ↑ ↓ だけを受け付ける。
+    /// 横に並ぶ下端バーは ← →、縦に並ぶパレット（通常・コンパクト）は ↑ ↓ だけを受け付ける。
     /// 受け付けないほうの矢印は検索欄のカーソル移動に使えるよう nil を返す
     static func selectionDelta(forKeyCode keyCode: UInt16, style: PanelStyle) -> Int? {
-        switch (style, keyCode) {
-        case (.bottomBar, leftArrowKeyCode), (.commandPalette, upArrowKeyCode):
-            return -1
-        case (.bottomBar, rightArrowKeyCode), (.commandPalette, downArrowKeyCode):
-            return 1
-        default:
-            return nil
+        let previousKeyCode = style.isVerticalList ? upArrowKeyCode : leftArrowKeyCode
+        let nextKeyCode = style.isVerticalList ? downArrowKeyCode : rightArrowKeyCode
+        switch keyCode {
+        case previousKeyCode: return -1
+        case nextKeyCode: return 1
+        default: return nil
         }
     }
 
