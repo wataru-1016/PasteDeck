@@ -15,11 +15,11 @@ enum ImageAnnotationRenderer {
         let pixelHeight: Int
     }
 
-    static func render(source: ImageEditSource, edits: [ImageEdit], width: Int? = nil) -> Output? {
-        guard let drawn = draw(ImageEditRules.strokes(in: edits), on: source.image) else {
+    static func render(source: ImageEditSource, content: ImageEditContent, width: Int? = nil) -> Output? {
+        guard let drawn = draw(content.strokes, on: source.image) else {
             return nil
         }
-        let cropRect = ImageEditRules.cropRect(in: edits, imageSize: source.size)
+        let cropRect = ImageEditRules.cropRect(in: content, imageSize: source.size)
         let cropped = crop(drawn, to: cropRect)
         let size = ImageEditRules.resizedSize(CGSize(width: cropped.width, height: cropped.height), width: width)
         guard let image = resize(cropped, to: size), let png = encode(image, format: .png, logicalScale: source.logicalScale) else {
@@ -134,7 +134,7 @@ enum ImageAnnotationRenderer {
             drawText(stroke, at: anchor, in: context)
 
         case .crop:
-            // 切り抜きは描き込みではない（`ImageEditRules.strokes(in:)` が除いている）
+            // 切り抜きは描き込みではない（注釈には入らず、`ImageEditContent.crop` で持つ）
             break
         }
     }

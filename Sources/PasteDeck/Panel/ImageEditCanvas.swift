@@ -19,7 +19,7 @@ struct ImageEditCanvas: View {
     private static let keyHintHeight: CGFloat = 22
 
     let source: ImageEditSource
-    let edits: [ImageEdit]
+    let content: ImageEditContent
     let draft: ImageEdit?
     let textAnchor: CGPoint?
     @Binding var text: String
@@ -35,7 +35,7 @@ struct ImageEditCanvas: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let cropRect = ImageEditRules.cropRect(in: edits, imageSize: source.size)
+            let cropRect = ImageEditRules.cropRect(in: content, imageSize: source.size)
             let fit = ImageEditRules.fit(sourceSize: cropRect.size, in: geometry.size)
 
             ZStack(alignment: .topLeading) {
@@ -163,7 +163,7 @@ struct ImageEditCanvas: View {
         let imageRect = imageRect(fit: fit, cropRect: cropRect)
         context.draw(Image(nsImage: source.display), in: imageRect)
 
-        for stroke in ImageEditRules.strokes(in: edits) {
+        for stroke in content.strokes {
             draw(stroke, in: &context, fit: fit, cropRect: cropRect, imageRect: imageRect)
         }
 

@@ -301,19 +301,19 @@ struct ImageResizePanel: View {
     static let width: CGFloat = 300
     private static let percentChoices = [25, 50, 75, 100]
 
-    @ObservedObject var viewModel: PanelViewModel
+    @ObservedObject var editor: ImageEditorModel
 
     private var outputWidth: Binding<Int> {
         Binding(
-            get: { Int(viewModel.imageOutputSize.width) },
-            set: { viewModel.setResizeWidth($0) }
+            get: { Int(editor.imageOutputSize.width) },
+            set: { editor.setResizeWidth($0) }
         )
     }
 
     private var percent: Binding<Double> {
         Binding(
-            get: { Double(viewModel.imageResizePercent) },
-            set: { viewModel.setResizePercent(Int($0.rounded())) }
+            get: { Double(editor.imageResizePercent) },
+            set: { editor.setResizePercent(Int($0.rounded())) }
         )
     }
 
@@ -331,17 +331,17 @@ struct ImageResizePanel: View {
 
             SegmentedChoice(
                 options: Self.percentChoices,
-                selection: viewModel.imageResizePercent,
+                selection: editor.imageResizePercent,
                 accessibilityName: "割合",
                 title: { "\($0)%" },
-                onSelect: viewModel.setResizePercent
+                onSelect: editor.setResizePercent
             )
 
             HStack(spacing: 8) {
                 Slider(value: percent, in: 1...100, step: 1)
                     .controlSize(.small)
                     .accessibilityLabel("割合")
-                Text("\(viewModel.imageResizePercent)%")
+                Text("\(editor.imageResizePercent)%")
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(width: 38, alignment: .trailing)
@@ -351,13 +351,13 @@ struct ImageResizePanel: View {
                 Text("幅")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                ImageNumberField(value: outputWidth, width: 56, isEditing: $viewModel.isEditingImageWidth)
+                ImageNumberField(value: outputWidth, width: 56, isEditing: $editor.isEditingImageWidth)
                     .accessibilityLabel("幅（ピクセル）")
                 Text("px")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                if viewModel.isEditingImageWidth {
+                if editor.isEditingImageWidth {
                     InlineKeyHint(items: [KeyHintItem(key: "↩", label: "確定")])
                 } else {
                     Text("縦横比は保ちます")
@@ -374,7 +374,7 @@ struct ImageResizePanel: View {
     }
 
     private var sizeLabel: String {
-        let size = viewModel.imageOutputSize
+        let size = editor.imageOutputSize
         return ImageEditRules.sizeLabel(pixelWidth: Int(size.width), pixelHeight: Int(size.height)) + " px"
     }
 }

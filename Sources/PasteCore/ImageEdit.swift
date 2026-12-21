@@ -212,13 +212,59 @@ public enum ImageSaveMode: String, Equatable, CaseIterable, Sendable {
     case addNew
 }
 
-/// 取り消し（⌘Z）1 回分の操作。
+/// 編集中の内容へ加える 1 手。ドラッグ中の下書きもこの形で持つ。
 ///
 /// 座標はトリミング後の座標系へ移さず、常に元画像のピクセルで持つ。
 /// 移してしまうと、トリミングを取り消したときに描き込みの位置がずれる
 public enum ImageEdit: Equatable, Sendable {
     case stroke(ImageStroke)
     case crop(CGRect)
+}
+
+/// 画像に置いた注釈 1 つ。識別子で、選ぶ・動かす・消す対象を指す
+public struct ImageAnnotation: Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let stroke: ImageStroke
+
+    public init(id: UUID = UUID(), stroke: ImageStroke) {
+        self.id = id
+        self.stroke = stroke
+    }
+}
+
+/// 編集中の内容。画面の表示と保存は、これだけを見て描く。
+///
+/// 選んでいる注釈のような操作の途中の状態は持たない。持たせなければ、
+/// 保存の処理は選択を知りようがなく、選択枠が画像に写り込むことを構造で防げる
+public struct ImageEditContent: Equatable, Sendable {
+    public static let empty = ImageEditContent()
+
+    /// 置いた順の注釈。後ろほど手前に描く
+    public let annotations: [ImageAnnotation]
+    /// 切り抜く範囲（元画像のピクセル）。nil なら切り抜いていない
+    public let crop: CGRect?
+
+    public init(annotations: [ImageAnnotation] = [], crop: CGRect? = nil) {
+        self.annotations = annotations
+        self.crop = crop
+    }
+
+    /// 描き込みを、描く順に並べたもの
+    public var strokes: [ImageStroke] { annotations.map(\.stroke) }
+
+    /// 1 手を加えた内容を返す。誤クリック相当の描き込みや小さすぎる切り抜きなら nil（何も変えない）。
+    /// 切り抜きは、今の範囲と重なる部分だけを残す
+    public func applying(_ edit: ImageEdit, imageSize: CGSize) -> ImageEditContent? {
+        switch edit {
+        case .stroke(let stroke):
+            guard ImageEditRules.isDrawable(stroke) else { return nil }
+            return ImageEditContent(annotations: annotations + [ImageAnnotation(stroke: stroke)], crop: crop)
+        case .crop(let rect):
+            let current = ImageEditRules.cropRect(in: self, imageSize: imageSize)
+            guard ImageEditRules.isValidCrop(rect, in: current) else { return nil }
+            return ImageEditContent(annotations: annotations, crop: rect.intersection(current))
+        }
+    }
 }
 
 /// 画像の書き出し形式。対応状況の確認はアプリ側で行う。
