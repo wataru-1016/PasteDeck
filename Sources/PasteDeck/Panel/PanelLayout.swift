@@ -95,20 +95,32 @@ enum PanelLayout {
         return clamped(proposed, in: visibleFrame)
     }
 
-    /// カーソル位置を起点にしたコンパクトパレットの枠。`anchor` は入力位置（キャレットか入力欄の枠）の矩形か、
-    /// マウスポインタの位置（大きさ 0 の矩形）。左端を起点にそろえてすぐ下に置き、
-    /// 下に収まらず上には収まるときだけ上に置く（どちらにも収まらない低い画面では、
-    /// 下に置いたうえで画面の中へ押し戻すので、入力位置に重なる）
+    /// カーソル位置を起点にしたコンパクトパレットの枠
     static func compactPaletteFrame(anchoredTo anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
-        let size = compactPaletteSize(in: visibleFrame)
+        anchoredFrame(size: compactPaletteSize(in: visibleFrame), anchor: anchor, in: visibleFrame)
+    }
+
+    /// カーソル位置を起点にした通常のコマンドパレットの枠。大きいので画面の端では内側へ
+    /// 押し戻されるが、中央に固定するより入力位置に近く、視線の移動が小さくて済む
+    static func paletteFrame(anchoredTo anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
+        anchoredFrame(size: fittedSize(paletteSize, in: visibleFrame), anchor: anchor, in: visibleFrame)
+    }
+
+    /// `anchor`（入力位置（キャレットか入力欄の枠）の矩形か、大きさ 0 のマウスポインタの位置）を
+    /// 起点にした枠。左端を起点にそろえてすぐ下に置き、下に収まらず上には収まるときだけ上に置く。
+    /// 上下どちらにも収まらないときは、空きの広いほうへ置いたうえで画面の中へ押し戻す
+    /// （このときは入力位置に重なる）
+    private static func anchoredFrame(size: CGSize, anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
         let available = visibleFrame.insetBy(dx: screenMargin, dy: screenMargin)
         let belowY = anchor.minY - cursorAnchorGap - size.height
         let aboveY = anchor.maxY + cursorAnchorGap
         let fitsBelow = belowY >= available.minY
         let fitsAbove = aboveY + size.height <= available.maxY
+        let hasMoreRoomBelow = anchor.minY - available.minY >= available.maxY - anchor.maxY
+        let placesBelow = fitsBelow || (!fitsAbove && hasMoreRoomBelow)
         let proposed = NSRect(
             x: anchor.minX,
-            y: fitsBelow || !fitsAbove ? belowY : aboveY,
+            y: placesBelow ? belowY : aboveY,
             width: size.width,
             height: size.height
         )

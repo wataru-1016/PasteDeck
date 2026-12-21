@@ -332,7 +332,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return styleItem
     }
 
-    /// 「コンパクトパレットの位置」サブメニュー。tag には `PalettePlacement.allCases` の位置を入れる
+    /// 「パレットの位置」サブメニュー（コマンドパレットとコンパクトパレットに効く）。tag には `PalettePlacement.allCases` の位置を入れる
     private func buildPalettePlacementMenuItem() -> NSMenuItem {
         let placementMenu = NSMenu()
         placementMenu.autoenablesItems = false
@@ -348,7 +348,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             return item
         }
 
-        let placementItem = NSMenuItem(title: "コンパクトパレットの位置", action: nil, keyEquivalent: "")
+        let placementItem = NSMenuItem(title: "パレットの位置", action: nil, keyEquivalent: "")
         placementItem.submenu = placementMenu
         return placementItem
     }
