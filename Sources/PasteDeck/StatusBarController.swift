@@ -94,6 +94,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var maxAgeMenuItems: [NSMenuItem] = []
     private var outputFormatMenuItems: [NSMenuItem] = []
     private var panelStyleMenuItems: [NSMenuItem] = []
+    private var palettePlacementMenuItems: [NSMenuItem] = []
 
     init(
         store: HistoryStore,
@@ -250,6 +251,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         settingsMenu.autoenablesItems = false
 
         settingsMenu.addItem(buildPanelStyleMenuItem())
+        settingsMenu.addItem(buildPalettePlacementMenuItem())
 
         let shortcutItem = NSMenuItem(
             title: "ショートカットを変更…",
@@ -330,6 +332,27 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return styleItem
     }
 
+    /// 「コンパクトパレットの位置」サブメニュー。tag には `PalettePlacement.allCases` の位置を入れる
+    private func buildPalettePlacementMenuItem() -> NSMenuItem {
+        let placementMenu = NSMenu()
+        placementMenu.autoenablesItems = false
+        palettePlacementMenuItems = PalettePlacement.allCases.enumerated().map { index, placement in
+            let item = NSMenuItem(
+                title: placement.title,
+                action: #selector(selectPalettePlacement(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = index
+            placementMenu.addItem(item)
+            return item
+        }
+
+        let placementItem = NSMenuItem(title: "コンパクトパレットの位置", action: nil, keyEquivalent: "")
+        placementItem.submenu = placementMenu
+        return placementItem
+    }
+
     private static func title(for format: OutputFormat) -> String {
         switch format {
         case .text: return "テキスト"
@@ -395,6 +418,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let panelStyle = PanelStylePreferences.load()
         for (index, item) in panelStyleMenuItems.enumerated() {
             item.state = PanelStyle.allCases[index] == panelStyle ? .on : .off
+        }
+        let palettePlacement = PalettePlacementPreferences.load()
+        for (index, item) in palettePlacementMenuItems.enumerated() {
+            item.state = PalettePlacement.allCases[index] == palettePlacement ? .on : .off
         }
 
         let excludedCount = excludedAppsSettings.currentCount
@@ -588,6 +615,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func selectPanelStyle(_ sender: NSMenuItem) {
         guard PanelStyle.allCases.indices.contains(sender.tag) else { return }
         PanelStylePreferences.save(PanelStyle.allCases[sender.tag])
+    }
+
+    /// 次にパネルを開くときから効く（`PanelController.show()` が開くたびに設定を読む）
+    @objc private func selectPalettePlacement(_ sender: NSMenuItem) {
+        guard PalettePlacement.allCases.indices.contains(sender.tag) else { return }
+        PalettePlacementPreferences.save(PalettePlacement.allCases[sender.tag])
     }
 
     @objc private func toggleAIPolish() {

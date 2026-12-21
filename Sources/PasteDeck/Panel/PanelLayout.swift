@@ -41,6 +41,8 @@ enum PanelLayout {
     static let compactHeaderHeight: CGFloat = 88
     /// 区切り線の太さ
     static let paletteSeparatorThickness: CGFloat = 1
+    /// カーソル位置を起点に開くとき、起点（入力位置やマウスポインタ）とパレットの間に空ける距離
+    static let cursorAnchorGap: CGFloat = 6
 
     private static let leftArrowKeyCode: UInt16 = 123
     private static let rightArrowKeyCode: UInt16 = 124
@@ -79,13 +81,7 @@ enum PanelLayout {
     /// 開いたときのコンパクトパレットの枠。上端は通常のコマンドパレットの枠とそろえる。
     /// 拡大プレビューやテキスト編集で通常の大きさへ広げても、上端が動かないようにするため
     static func compactPaletteFrame(in visibleFrame: NSRect) -> NSRect {
-        let fitted = fittedSize(
-            CGSize(width: compactPaletteWidth, height: compactPaletteHeight),
-            in: visibleFrame
-        )
-        // 先に整数へそろえておく。`clamped` の丸めで高さだけが切り捨てられると、
-        // 上端が通常の枠より 1pt 下がることがある
-        let size = CGSize(width: fitted.width.rounded(.down), height: fitted.height.rounded(.down))
+        let size = compactPaletteSize(in: visibleFrame)
         let top = paletteFrame(in: visibleFrame).maxY
         let proposed = NSRect(
             x: visibleFrame.midX - size.width / 2,
@@ -94,6 +90,50 @@ enum PanelLayout {
             height: size.height
         )
         return clamped(proposed, in: visibleFrame)
+    }
+
+    /// カーソル位置を起点にしたコンパクトパレットの枠。`anchor` は入力位置（キャレットか入力欄の枠）の矩形か、
+    /// マウスポインタの位置（大きさ 0 の矩形）。左端を起点にそろえてすぐ下に置き、
+    /// 下に収まらず上には収まるときだけ上に置く（どちらにも収まらない低い画面では、
+    /// 下に置いたうえで画面の中へ押し戻すので、入力位置に重なる）
+    static func compactPaletteFrame(anchoredTo anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
+        let size = compactPaletteSize(in: visibleFrame)
+        let available = visibleFrame.insetBy(dx: screenMargin, dy: screenMargin)
+        let belowY = anchor.minY - cursorAnchorGap - size.height
+        let aboveY = anchor.maxY + cursorAnchorGap
+        let fitsBelow = belowY >= available.minY
+        let fitsAbove = aboveY + size.height <= available.maxY
+        let proposed = NSRect(
+            x: anchor.minX,
+            y: fitsBelow || !fitsAbove ? belowY : aboveY,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// カーソル位置に開いたコンパクトパレットを、拡大プレビューとテキスト編集の間だけ広げる枠。
+    /// 上端と左右の中心をコンパクトの枠にそろえ、画面からはみ出す分だけ内側へずらす
+    static func paletteExpandedFrame(around compactFrame: NSRect, in visibleFrame: NSRect) -> NSRect {
+        let size = fittedSize(paletteSize, in: visibleFrame)
+        let proposed = NSRect(
+            x: compactFrame.midX - size.width / 2,
+            y: compactFrame.maxY - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return clamped(proposed, in: visibleFrame)
+    }
+
+    /// コンパクトパレットの窓の大きさ（画面に収まるよう縮めたもの）
+    private static func compactPaletteSize(in visibleFrame: NSRect) -> CGSize {
+        let fitted = fittedSize(
+            CGSize(width: compactPaletteWidth, height: compactPaletteHeight),
+            in: visibleFrame
+        )
+        // 先に整数へそろえておく。`clamped` の丸めで高さだけが切り捨てられると、
+        // 上端が通常の枠より 1pt 下がることがある
+        return CGSize(width: fitted.width.rounded(.down), height: fitted.height.rounded(.down))
     }
 
     /// 画像編集中のパレットの枠。広げた分が画面からはみ出さないよう、画面の中央に置く

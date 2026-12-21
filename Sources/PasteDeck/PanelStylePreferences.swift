@@ -129,6 +129,15 @@ enum PanelStyle: String, CaseIterable {
         }
     }
 
+    /// 「カーソル位置」の設定（`PalettePlacement`）に従って、入力位置を起点に開けるか。
+    /// 通常のコマンドパレットは大きく、起点に寄せても画面の端で押し戻されるため対象にしない
+    var supportsCursorPlacement: Bool {
+        switch self {
+        case .compactPalette: return true
+        case .bottomBar, .commandPalette: return false
+        }
+    }
+
     /// 選択を動かすキーの表記。`PanelController` のキー分岐と一致させる
     var moveKeysLabel: String { isVerticalList ? "↑ ↓" : "← →" }
 

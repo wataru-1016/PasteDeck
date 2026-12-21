@@ -215,17 +215,35 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func show() {
         guard !isShown, !isAnimatingOut else { return }
-        guard let screen = screenWithMouse() else { return }
 
         // メニューで切り替えた設定は、次に開くときから効かせる
-        activeStyle = PanelStylePreferences.load()
+        let style = PanelStylePreferences.load()
+        // 入力位置は、パネルがキーウィンドウになる前（前面のアプリにフォーカスがある間）に調べる
+        let anchor = style.supportsCursorPlacement && PalettePlacementPreferences.load() == .cursor
+            ? cursorAnchor()
+            : nil
+        guard let screen = anchor?.screen ?? screenWithMouse() else { return }
+
+        activeStyle = style
         viewModel.setPanelStyle(activeStyle)
         switch activeStyle {
         case .bottomBar:
             showBottomBar(in: screen.visibleFrame)
         case .commandPalette, .compactPalette:
-            showPalette(in: screen.visibleFrame)
+            showPalette(in: screen.visibleFrame, anchor: anchor?.rect)
         }
+    }
+
+    /// カーソル位置を起点に開くときの起点と、その起点がある画面。
+    /// 入力位置（キャレット、分からなければ入力欄の枠）が分かればそれを、
+    /// 分からなければマウスポインタの位置を使う
+    private func cursorAnchor() -> (rect: NSRect, screen: NSScreen)? {
+        if let caret = CaretLocator.inputAnchorRect(),
+           let screen = Self.screen(containing: NSPoint(x: caret.minX, y: caret.midY)) {
+            return (caret, screen)
+        }
+        guard let screen = screenWithMouse() else { return nil }
+        return (NSRect(origin: NSEvent.mouseLocation, size: .zero), screen)
     }
 
     private func showBottomBar(in visibleFrame: NSRect) {
@@ -258,11 +276,18 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// コマンドパレットは画面の中ほどに浮かぶため、スライドではなくその場でフェードインする。
     /// 枠は最初から最終の位置に置くので、隣の画面へ映り込むことはない。
     /// コンパクトパレットも同じ開き方で、枠だけが小さい
-    private func showPalette(in visibleFrame: NSRect) {
-        paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame)
-        let frame = activeStyle.expandsForOverlays
-            ? PanelLayout.compactPaletteFrame(in: visibleFrame)
-            : paletteExpandedFrame
+    /// `anchor` があるとき（コンパクトパレットで「カーソル位置」を選んでいるとき）は、そこを起点に置く
+    private func showPalette(in visibleFrame: NSRect, anchor: NSRect?) {
+        let frame: NSRect
+        if let anchor {
+            frame = PanelLayout.compactPaletteFrame(anchoredTo: anchor, in: visibleFrame)
+            paletteExpandedFrame = PanelLayout.paletteExpandedFrame(around: frame, in: visibleFrame)
+        } else {
+            paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame)
+            frame = activeStyle.expandsForOverlays
+                ? PanelLayout.compactPaletteFrame(in: visibleFrame)
+                : paletteExpandedFrame
+        }
         paletteBaseFrame = frame
 
         viewModel.panelWillShow()
@@ -709,7 +734,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func screenWithMouse() -> NSScreen? {
-        let mouseLocation = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(mouseLocation, $0.frame, false) } ?? NSScreen.main
+        Self.screen(containing: NSEvent.mouseLocation) ?? NSScreen.main
+    }
+
+    private static func screen(containing point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
     }
 }
