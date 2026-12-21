@@ -65,7 +65,7 @@ struct ExcludedAppsSettingsView: View {
             }
 
             Text("パスワードマネージャーの秘匿コピーは、登録なしでも自動で除外されます。")
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(.tertiary)
         }
     }
@@ -82,7 +82,7 @@ struct ExcludedAppsSettingsView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                     Text("上のボタンから追加できます")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -113,7 +113,7 @@ struct ExcludedAppsSettingsView: View {
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                 Text(app.bundleID)
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }

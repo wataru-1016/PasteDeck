@@ -56,6 +56,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     )
     private var outputFormatMenuItems: [NSMenuItem] = []
     private var panelStyleMenuItems: [NSMenuItem] = []
+    private var palettePlacementItem = NSMenuItem()
+    private var palettePlacementMenuItems: [NSMenuItem] = []
 
     init(
         store: HistoryStore,
@@ -147,6 +149,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         // その場で切り替えたい 2 つだけをメニューに置く。残りの設定は設定ウィンドウにまとめる
         menu.addItem(buildPanelStyleMenuItem())
+        menu.addItem(buildPalettePlacementMenuItem())
         menu.addItem(buildOutputFormatMenuItem())
 
         menu.addItem(.separator())
@@ -162,7 +165,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return menu
     }
 
-    /// 「読み取りの出力形式」サブメニュー。tag には `OutputFormat.allCases` の位置を入れる
+    /// 「文字読み取りの出力形式」サブメニュー。tag には `OutputFormat.allCases` の位置を入れる
     private func buildOutputFormatMenuItem() -> NSMenuItem {
         let formatMenu = NSMenu()
         formatMenu.autoenablesItems = false
@@ -178,7 +181,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             return item
         }
 
-        let formatItem = NSMenuItem(title: "読み取りの出力形式", action: nil, keyEquivalent: "")
+        let formatItem = NSMenuItem(title: "文字読み取りの出力形式", action: nil, keyEquivalent: "")
         formatItem.submenu = formatMenu
         return formatItem
     }
@@ -204,6 +207,27 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return styleItem
     }
 
+    /// 「パレットの位置」サブメニュー。tag には `PalettePlacement.allCases` の位置を入れる
+    private func buildPalettePlacementMenuItem() -> NSMenuItem {
+        let placementMenu = NSMenu()
+        placementMenu.autoenablesItems = false
+        palettePlacementMenuItems = PalettePlacement.allCases.enumerated().map { index, placement in
+            let item = NSMenuItem(
+                title: placement.title,
+                action: #selector(selectPalettePlacement(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = index
+            placementMenu.addItem(item)
+            return item
+        }
+
+        palettePlacementItem = NSMenuItem(title: "パレットの位置", action: nil, keyEquivalent: "")
+        palettePlacementItem.submenu = placementMenu
+        return palettePlacementItem
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
         // スクリーンショットの保存先の変更を拾い直し、開いている設定ウィンドウの表示も合わせる
         settingsWindow.model.reload()
@@ -214,6 +238,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let panelStyle = PanelStylePreferences.load()
         for (index, item) in panelStyleMenuItems.enumerated() {
             item.state = PanelStyle.allCases[index] == panelStyle ? .on : .off
+        }
+        // 下端バーは位置を選べないので、設定ウィンドウと同じく選べなくする
+        palettePlacementItem.isEnabled = panelStyle.supportsCursorPlacement
+        let palettePlacement = PalettePlacementPreferences.load()
+        for (index, item) in palettePlacementMenuItems.enumerated() {
+            item.state = PalettePlacement.allCases[index] == palettePlacement ? .on : .off
         }
     }
 
@@ -288,6 +318,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func selectPanelStyle(_ sender: NSMenuItem) {
         guard PanelStyle.allCases.indices.contains(sender.tag) else { return }
         settingsWindow.model.setPanelStyle(PanelStyle.allCases[sender.tag])
+    }
+
+    @objc private func selectPalettePlacement(_ sender: NSMenuItem) {
+        guard PalettePlacement.allCases.indices.contains(sender.tag) else { return }
+        settingsWindow.model.setPalettePlacement(PalettePlacement.allCases[sender.tag])
     }
 
     @objc private func quit() {
