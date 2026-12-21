@@ -49,19 +49,29 @@ struct PanelSearchField: View {
 /// 種別フィルター（すべて / テキスト / リンク / 画像 / ファイル）
 struct KindFilterBar: View {
     @ObservedObject var viewModel: PanelViewModel
+    /// 切り替えのキー（Tab）を、チップの並びのすぐ右に薄い文字で添えるか。
+    /// 並びの中に入れると種別の 1 つに見えるため、外に置く。枠は付けない
+    /// （押せないキーの表示に枠を付けると、隣のチップより目立ってボタンに見える）
+    var showsKeyHint = false
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
-        HStack(spacing: 2) {
-            kindChip(kind: nil, title: "すべて", tint: palette?.accent ?? .accentColor)
-            ForEach(ItemKind.allCases, id: \.self) { kind in
-                kindChip(kind: kind, title: kind.label, tint: palette?.tint(for: kind) ?? kind.tint)
+        HStack(spacing: 7) {
+            HStack(spacing: 2) {
+                kindChip(kind: nil, title: "すべて", tint: palette?.accent ?? .accentColor)
+                ForEach(ItemKind.allCases, id: \.self) { kind in
+                    kindChip(kind: kind, title: kind.label, tint: palette?.tint(for: kind) ?? kind.tint)
+                }
+            }
+            .padding(2)
+            .background(
+                Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06))
+            )
+            if showsKeyHint {
+                KeycapView(key: "Tab", fontSize: 10, isFramed: false)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(2)
-        .background(
-            Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06))
-        )
         .help("種別で絞り込み（Tab / ⇧Tab）")
     }
 
@@ -89,12 +99,15 @@ struct PinnedFilterChip: View {
     @ObservedObject var viewModel: PanelViewModel
     /// 「ピン留め」の文字を出すか。コンパクトパレットは幅を詰めるためアイコンだけにする
     var showsTitle = true
+    /// 切り替えのキー（⇧⌘P）を、チップの中に薄い文字で添えるか
+    var showsKeyHint = false
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
         Button {
             viewModel.pinnedOnly.toggle()
         } label: {
+            HStack(spacing: 6) {
             // 文字を出すときは従来の Label のまま。アイコンだけのときにだけ見せ方を変え、
             // ほかの表示スタイルの見た目には触れない。アイコンだけにしても、
             // 読み上げには Label の題（「ピン留め」）がそのまま使われる
@@ -105,6 +118,17 @@ struct PinnedFilterChip: View {
                     Label("ピン留め", systemImage: "pin.fill")
                         .labelStyle(.iconOnly)
                 }
+            }
+            if showsKeyHint {
+                // 絞り込み中はチップが色付きになるので、その上で読める色にする
+                KeycapView(
+                    key: "⇧⌘P",
+                    fontSize: 10,
+                    isFramed: false,
+                    color: viewModel.pinnedOnly ? (palette?.onTintText ?? Color.white).opacity(0.8) : nil
+                )
+                .accessibilityHidden(true)
+            }
             }
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
@@ -119,51 +143,60 @@ struct PinnedFilterChip: View {
                                  : (palette?.secondaryText ?? Color.secondary))
         }
         .buttonStyle(.plain)
-        // 横のキーキャップだけでは「押すと何が起きるか」までは分からないため、
+        // キーの表示だけでは「押すと何が起きるか」までは分からないため、
         // 動作の説明はツールチップに残す
         .help("ピン留めした項目だけを表示（⇧⌘P）")
     }
 }
 
-/// 一時履歴モードの切り替えチップ
+/// シークレットモードの切り替えチップ
 struct TemporaryModeChip: View {
     @ObservedObject var viewModel: PanelViewModel
-    /// モード中に「一時履歴」の文字を出すか。コンパクトパレットは幅を詰めるためアイコンだけにする
+    /// 「シークレット」の文字を出すか。コンパクトパレットは幅を詰めるためアイコンだけにする
     var showsTitle = true
+    /// 切り替えのキーを、チップの中に薄い文字で添えるか
+    var showsKeyHint = false
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
-        Button {
+        let isOn = viewModel.isTemporaryMode
+        return Button {
             viewModel.toggleTemporaryMode()
         } label: {
-            if viewModel.isTemporaryMode {
-                // 文字を出すときは従来の Label のまま。アイコンだけにしても、
-                // 読み上げには Label の題がそのまま使われる
-                Group {
-                    if showsTitle {
-                        Label("一時履歴", systemImage: "eye.slash.fill")
-                    } else {
-                        Label("一時履歴", systemImage: "eye.slash.fill")
-                            .labelStyle(.iconOnly)
-                    }
+            HStack(spacing: 6) {
+                SecretModeIcon(size: 12)
+                if showsTitle {
+                    Text("シークレット")
                 }
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(palette?.temporaryModeText ?? Color.purple))
-                    .foregroundStyle(palette?.onTintText ?? Color.white)
-            } else {
-                Image(systemName: "eye.slash")
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06)))
-                    .foregroundStyle(palette?.secondaryText ?? Color.secondary)
+                // キーは設定で変えられる。登録できていないときは出さない
+                if showsKeyHint, let key = viewModel.secretModeShortcutLabel?() {
+                    // モード中はチップが色付きになるので、その上で読める色にする
+                    KeycapView(
+                        key: key,
+                        fontSize: 10,
+                        isFramed: false,
+                        color: isOn ? (palette?.onTintText ?? Color.white).opacity(0.8) : nil
+                    )
+                }
             }
+                .font(.caption.weight(isOn ? .semibold : .medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule().fill(isOn
+                                   ? (palette?.temporaryModeText ?? Color.purple)
+                                   : (palette?.controlFill ?? Color.primary.opacity(0.06)))
+                )
+                .foregroundStyle(isOn
+                                 ? (palette?.onTintText ?? Color.white)
+                                 : (palette?.secondaryText ?? Color.secondary))
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .help(viewModel.isTemporaryMode ? "一時履歴モードを終了して通常履歴に戻す" : "一時履歴モードを開始（通常履歴を隠してメモリ上だけに残す）")
+        // アイコンだけのときも、読み上げで何のボタンか分かるようにする
+        .accessibilityLabel("シークレットモード")
+        .accessibilityValue(isOn ? "オン" : "オフ")
+        .help(isOn ? "シークレットモードを終了して通常履歴に戻す" : "シークレットモードを開始（通常履歴を隠してメモリ上だけに残す）")
     }
 }
 
@@ -183,7 +216,7 @@ struct VisibleCountLabel: View {
 
 // MARK: - 帯
 
-/// 一時履歴モード中であることを知らせる帯
+/// シークレットモード中であることを知らせる帯
 struct TemporaryModeBanner: View {
     @ObservedObject var viewModel: PanelViewModel
     /// 狭い窓（コンパクトパレット）か。短い文にし、それでも足りなければ文の末尾を省略して
@@ -193,11 +226,10 @@ struct TemporaryModeBanner: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "eye.slash.fill")
-                .font(.system(size: 10, weight: .semibold))
+            SecretModeIcon(size: 12)
             Text(isCompact
-                 ? "一時履歴モード中（終了時に破棄）"
-                 : "一時履歴モード中 — 普段の履歴は隠されています（終了時に一時履歴を破棄）")
+                 ? "シークレットモード中（終了時に破棄）"
+                 : "シークレットモード中 — 普段の履歴は隠されています（終了時にシークレット履歴を破棄）")
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -304,13 +336,17 @@ struct PanelEmptyState: View {
             isTemporaryMode: viewModel.isTemporaryMode
         )
         let hasActiveFilter = viewModel.pinnedOnly || viewModel.selectedKind != nil || !viewModel.query.isEmpty
-        let iconName: String = {
-            if !viewModel.query.isEmpty { return "magnifyingglass" }
-            return viewModel.isTemporaryMode ? "eye.slash" : "clipboard"
-        }()
+        let showsSecretModeIcon = viewModel.query.isEmpty && viewModel.isTemporaryMode
+        let iconName = viewModel.query.isEmpty ? "clipboard" : "magnifyingglass"
         return VStack(spacing: 10) {
-            Image(systemName: iconName)
-                .font(.system(size: 34, weight: .light))
+            Group {
+                if showsSecretModeIcon {
+                    SecretModeIcon(size: 38)
+                } else {
+                    Image(systemName: iconName)
+                        .font(.system(size: 34, weight: .light))
+                }
+            }
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: .quaternary))
             Text(message.title)
                 .font(.system(size: 14, weight: .medium))

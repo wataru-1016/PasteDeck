@@ -2,18 +2,22 @@ import AppKit
 import PasteCore
 import SwiftUI
 
-/// ショートカット設定ウィンドウ。行を選んでいる間だけ、押されたキーをそのまま記録する。
+/// ショートカットの設定。行を選んでいる間だけ、押されたキーをそのまま記録する。
+/// 画面は設定ウィンドウの「操作」タブに埋め込まれる。
 ///
 /// 記録中はすべてのホットキーを一時的に外す。Carbon のグローバルホットキーはどのアプリより
-/// 先にキーを取るため、外さないと現在の組み合わせを押した瞬間にその動作が走ってしまう
-final class ShortcutSettingsController: NSObject, NSWindowDelegate {
+/// 先にキーを取るため、外さないと現在の組み合わせを押した瞬間にその動作が走ってしまう。
+/// 外したままにならないよう、タブを離れるときとウィンドウを閉じるときに、
+/// 埋め込む側が必ず `stopRecording()` を呼ぶ
+final class ShortcutSettingsController: NSObject {
     /// 記録の判定に使う修飾キー。`.deviceIndependentFlagsMask` には capsLock や
     /// numericPad も含まれるため、押されていても影響しないこの 4 つだけを見る
     private static let significantModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
 
     private let hotkeyManager: HotkeyManager
     private let model: ShortcutSettingsModel
-    private var window: NSWindow?
+    /// 画面を載せているウィンドウ。このウィンドウがキーウィンドウの間だけキーを記録する
+    weak var hostWindow: NSWindow?
     private var keyMonitor: Any?
 
     init(hotkeyManager: HotkeyManager) {
@@ -36,46 +40,23 @@ final class ShortcutSettingsController: NSObject, NSWindowDelegate {
         hotkeyManager.isRegistered(action)
     }
 
-    func show() {
+    /// 画面を出す前に、今の登録内容へ合わせ直す
+    func prepare() {
+        // 記録中に開き直されたとき、外したホットキーを戻す
+        stopRecording()
         model.shortcuts = hotkeyManager.shortcuts
         model.errorMessage = nil
         // 開いた瞬間に記録を始めると、どの行が変わるのか分からないまま
         // 最初に押したキーが登録されてしまう
         model.recordingAction = nil
-
-        let window = self.window ?? makeWindow()
-        self.window = window
-
-        // メニューバーアプリ（.accessory）はアクティブ化しないとウィンドウが前面に出ない
-        NSApp.activate(ignoringOtherApps: true)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
     }
 
-    func windowWillClose(_ notification: Notification) {
-        stopRecording()
-    }
-
-    // MARK: - ウィンドウ
-
-    private func makeWindow() -> NSWindow {
-        let view = ShortcutSettingsView(
+    func makeView() -> ShortcutSettingsView {
+        ShortcutSettingsView(
             model: model,
             onStartRecording: { [weak self] action in self?.startRecording(action) },
-            onReset: { [weak self] action in self?.apply(action.defaultShortcut, for: action) },
-            onClose: { [weak self] in self?.window?.close() }
+            onReset: { [weak self] action in self?.apply(action.defaultShortcut, for: action) }
         )
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 400),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "ショートカット設定"
-        window.contentView = NSHostingView(rootView: view)
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        return window
     }
 
     // MARK: - キーの記録
@@ -86,12 +67,13 @@ final class ShortcutSettingsController: NSObject, NSWindowDelegate {
         guard keyMonitor == nil else { return }
         hotkeyManager.suspend()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.window?.isKeyWindow == true else { return event }
+            guard let self, self.hostWindow?.isKeyWindow == true else { return event }
             return self.handleKey(event)
         }
     }
 
-    private func stopRecording() {
+    /// 記録をやめてホットキーを戻す。記録していないときに呼んでも害はない
+    func stopRecording() {
         removeKeyMonitor()
         model.recordingAction = nil
         hotkeyManager.resume()
@@ -110,7 +92,7 @@ final class ShortcutSettingsController: NSObject, NSWindowDelegate {
 
         let modifiers = event.modifierFlags.intersection(Self.significantModifiers)
 
-        // 修飾キーなしの esc は記録を中止し、↩ は完了ボタンへ渡す。
+        // 修飾キーなしの esc は記録を中止し、↩ はウィンドウへ渡す。
         // どちらも修飾キーなしでは `isValid` にならないため、記録の妨げにはならない
         if modifiers.isEmpty, event.keyCode == 53 {
             stopRecording()

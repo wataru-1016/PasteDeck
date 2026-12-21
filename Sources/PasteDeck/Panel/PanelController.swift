@@ -216,7 +216,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func show() {
         guard !isShown, !isAnimatingOut else { return }
 
-        // メニューで切り替えた設定は、次に開くときから効かせる
+        // メニューや設定ウィンドウで切り替えた設定は、次に開くときから効かせる
         let style = PanelStylePreferences.load()
         // 入力位置は、パネルがキーウィンドウになる前（前面のアプリにフォーカスがある間）に調べる
         let anchor = style.supportsCursorPlacement && PalettePlacementPreferences.load() == .cursor
@@ -276,12 +276,17 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// コマンドパレットは画面の中ほどに浮かぶため、スライドではなくその場でフェードインする。
     /// 枠は最初から最終の位置に置くので、隣の画面へ映り込むことはない。
     /// コンパクトパレットも同じ開き方で、枠だけが小さい
-    /// `anchor` があるとき（コンパクトパレットで「カーソル位置」を選んでいるとき）は、そこを起点に置く
+    /// `anchor` があるとき（「パレットの位置」で「カーソル位置」を選んでいるとき）は、そこを起点に置く
     private func showPalette(in visibleFrame: NSRect, anchor: NSRect?) {
         let frame: NSRect
         if let anchor {
-            frame = PanelLayout.compactPaletteFrame(anchoredTo: anchor, in: visibleFrame)
-            paletteExpandedFrame = PanelLayout.paletteExpandedFrame(around: frame, in: visibleFrame)
+            if activeStyle.expandsForOverlays {
+                frame = PanelLayout.compactPaletteFrame(anchoredTo: anchor, in: visibleFrame)
+                paletteExpandedFrame = PanelLayout.paletteExpandedFrame(around: frame, in: visibleFrame)
+            } else {
+                frame = PanelLayout.paletteFrame(anchoredTo: anchor, in: visibleFrame)
+                paletteExpandedFrame = frame
+            }
         } else {
             paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame)
             frame = activeStyle.expandsForOverlays

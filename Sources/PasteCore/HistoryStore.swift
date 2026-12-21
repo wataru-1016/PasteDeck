@@ -12,13 +12,13 @@ public final class HistoryStore: ObservableObject {
     public var persistence: Persistence { persistenceBox.current }
     public private(set) var policy: RetentionPolicy
 
-    /// 一時履歴モード中に退避しておく通常履歴
+    /// シークレットモード中に退避しておく通常履歴
     private var savedItems: [ClipboardItem] = []
-    /// 一時履歴モード中だけ使うメモリ内の実データストア
+    /// シークレットモード中だけ使うメモリ内の実データストア
     private var temporaryFlavors: MemoryFlavorStore?
 
     /// バックグラウンドでの flavor 読み込みに使うスレッドセーフなリーダー。
-    /// 一時履歴モード中はメモリ内ストア、通常モードでは現在の `Persistence` を参照する
+    /// シークレットモード中はメモリ内ストア、通常モードでは現在の `Persistence` を参照する
     public var flavorReader: FlavorReader {
         if isTemporaryMode, let temporaryFlavors {
             return FlavorReader { id in temporaryFlavors.load(id: id) }
@@ -45,7 +45,7 @@ public final class HistoryStore: ObservableObject {
         persistenceBox.update(newPersistence)
     }
 
-    // MARK: - 一時履歴モード
+    // MARK: - シークレットモード
 
     /// 通常履歴を隠し、メモリ上だけの使い捨て履歴空間へ切り替える
     public func beginTemporaryMode() {
@@ -56,7 +56,7 @@ public final class HistoryStore: ObservableObject {
         items = []
     }
 
-    /// 一時履歴をすべて破棄して通常履歴を復元する。戻り値は破棄されたアイテム ID 一覧
+    /// シークレット履歴をすべて破棄して通常履歴を復元する。戻り値は破棄されたアイテム ID 一覧
     @discardableResult
     public func endTemporaryMode() -> [UUID] {
         guard isTemporaryMode else { return [] }

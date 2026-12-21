@@ -3,8 +3,9 @@ import SwiftUI
 
 /// パネル下端に並ぶキーボードショートカットの一覧。
 ///
-/// キーと説明を 1 本のテキストで繋げると `⇧↩ プレーン ⌘P ピン` のように記号と語が
-/// 地続きになって読み取りづらいため、キーだけキーキャップ風のチップに分けている。
+/// ここに並ぶものは押せない案内なので、ボタンに見えないよう地も枠も付けない。
+/// 「説明 キー」の順に並べ、説明を主（濃い文字）、キーを従（薄い等幅の文字）にする。
+/// 役割の近いものを組にまとめ、組の間は縦線で区切る
 struct KeyHintsView: View {
     /// ⇧↩ の意味は選んでいるアイテムで変わるため、外から受け取る
     let alternatePaste: AlternatePaste
@@ -13,14 +14,15 @@ struct KeyHintsView: View {
 
     @Environment(\.paletteColors) private var palette
 
-    private static let keyFontSize: Double = 12
+    private static let keyFontSize: Double = 11
     private static let labelFontSize: Double = 12
-    /// 「キー＋説明」の組どうしの間隔。組の内側（`itemSpacing`）より広く取って、
+    /// 「説明＋キー」の組どうしの間隔。組の内側（`itemSpacing`）より広く取って、
     /// どのキーがどの動作に対応しているかが間隔だけで読み取れるようにする
-    private static let groupSpacing: Double = 16
-    private static let itemSpacing: Double = 6
-    /// コマンドパレットで 2 段に折り返したときの段の間隔
-    private static let rowSpacing: Double = 6
+    private static let hintSpacing: Double = 14
+    private static let itemSpacing: Double = 5
+    /// 役割の組を区切る縦線と、その左右の余白
+    private static let separatorHeight: Double = 12
+    private static let separatorPadding: Double = 2
 
     private struct KeyHint: Identifiable {
         let key: String
@@ -29,22 +31,46 @@ struct KeyHintsView: View {
         var id: String { key }
     }
 
-    /// キーと動作の対応。`PanelController.handleKey(_:)` の分岐と一致させる
-    private var hints: [KeyHint] {
-        [
-            KeyHint(key: style.moveKeysLabel, label: "選択"),
+    /// キーと動作の対応を、役割の近いものどうしの組にしたもの。
+    /// `PanelController.handleKey(_:)` の分岐と一致させる。
+    ///
+    /// コマンドパレットは幅（840pt）に 1 行で収めるため、無くても困らない案内を省く。
+    /// - 番号で貼り付け: 各行の左端に ⌘1〜⌘9 が出ている
+    /// - コピーの別のキー（⌥↩）: ⌘C だけを案内する
+    /// - 閉じる: esc で閉じるのは macOS の慣例どおり
+    /// 省いた案内のキーも、操作そのものは効く
+    private var groups: [[KeyHint]] {
+        let isCondensed = style.isFloatingDialog
+        var pasteGroup = [
             KeyHint(key: "↩", label: "貼り付け"),
             KeyHint(key: "⇧↩", label: Self.label(for: alternatePaste)),
-            KeyHint(key: "⌘C / ⌥↩", label: "コピー"),
-            KeyHint(key: "⌘D", label: "複数選択"),
-            KeyHint(key: "Space", label: Self.previewLabel(for: style)),
-            KeyHint(key: "⌘1〜9", label: "番号で貼り付け"),
-            KeyHint(key: "⌘E", label: "編集"),
-            KeyHint(key: "⌘R", label: "文字を読む"),
-            KeyHint(key: "⌘P", label: "ピン"),
-            KeyHint(key: "⌘⌫", label: "削除"),
-            KeyHint(key: "esc", label: "閉じる"),
         ]
+        if !isCondensed {
+            pasteGroup.append(KeyHint(key: "⌘1〜9", label: "番号で貼り付け"))
+        }
+        pasteGroup.append(KeyHint(key: isCondensed ? "⌘C" : "⌘C / ⌥↩", label: "コピー"))
+
+        var result = [
+            // 見る・選ぶ
+            [
+                KeyHint(key: style.moveKeysLabel, label: "選択"),
+                KeyHint(key: "Space", label: Self.previewLabel(for: style)),
+                KeyHint(key: "⌘D", label: "複数選択"),
+            ],
+            // 貼る・コピーする
+            pasteGroup,
+            // 項目を変える
+            [
+                KeyHint(key: "⌘E", label: "編集"),
+                KeyHint(key: "⌘R", label: "文字を読む"),
+                KeyHint(key: "⌘P", label: "ピン"),
+                KeyHint(key: "⌘⌫", label: "削除"),
+            ],
+        ]
+        if !isCondensed {
+            result.append([KeyHint(key: "esc", label: "閉じる")])
+        }
+        return result
     }
 
     /// どちらも 4 文字に揃える。長さが変わると、カードを選び直すたびに
@@ -63,35 +89,38 @@ struct KeyHintsView: View {
     }
 
     var body: some View {
-        Group {
-            if style.isFloatingDialog {
-                // パレットの幅（840pt）では 1 行に並べると後ろの組が見切れ、
-                // スクロールの目印も出ないため続きに気づけない。半分ずつ 2 段に折り返す
-                // （コンパクトパレットはキーヒント自体を出さない）
-                let half = (hints.count + 1) / 2
-                VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                    hintRow(Array(hints.prefix(half)))
-                    hintRow(Array(hints.dropFirst(half)))
-                }
-            } else {
-                hintRow(hints)
-            }
-        }
-        .lineLimit(1)
-        // 検索フィールドが固定幅のため、余白の取り合いで潰れないよう理想サイズを保つ
-        .fixedSize()
+        // どのスタイルでも 1 行に並べる。段を分けると、案内の続きを探して視線が上下する
+        hintRow(groups)
+            .lineLimit(1)
+            // 検索フィールドが固定幅のため、余白の取り合いで潰れないよう理想サイズを保つ
+            .fixedSize()
     }
 
-    private func hintRow(_ rowHints: [KeyHint]) -> some View {
-        HStack(spacing: Self.groupSpacing) {
-            ForEach(rowHints) { hint in
-                HStack(spacing: Self.itemSpacing) {
-                    KeycapView(key: hint.key, fontSize: Self.keyFontSize)
-                    Text(hint.label)
-                        .font(.system(size: Self.labelFontSize))
-                        .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+    private func hintRow(_ rowGroups: [[KeyHint]]) -> some View {
+        HStack(spacing: Self.hintSpacing) {
+            ForEach(Array(rowGroups.enumerated()), id: \.offset) { index, group in
+                if index > 0 {
+                    separator
+                }
+                ForEach(group) { hint in
+                    HStack(alignment: .firstTextBaseline, spacing: Self.itemSpacing) {
+                        Text(hint.label)
+                            .font(.system(size: Self.labelFontSize))
+                            .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary.opacity(0.85)))
+                        KeycapView(key: hint.key, fontSize: Self.keyFontSize, isFramed: false)
+                    }
+                    // 読み上げでは「貼り付け、↩」のように 1 つの案内として読ませる
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
+    }
+
+    private var separator: some View {
+        Rectangle()
+            .fill(palette?.separator ?? Color.primary.opacity(0.15))
+            .frame(width: 1, height: Self.separatorHeight)
+            .padding(.horizontal, Self.separatorPadding)
+            .accessibilityHidden(true)
     }
 }

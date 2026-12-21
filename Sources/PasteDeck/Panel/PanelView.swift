@@ -81,19 +81,13 @@ struct PanelView: View {
 
             PanelSearchField(query: $viewModel.query, focus: $searchFocused, width: 230)
 
-            HStack(spacing: 7) {
-                KindFilterBar(viewModel: viewModel)
-                KeycapView(key: "Tab")
-            }
+            // 押す前にキーが分かるよう、キーをチップの中に薄い文字で添える。ツールチップは
+            // ポインタを合わせてからでないと読めないため
+            KindFilterBar(viewModel: viewModel, showsKeyHint: true)
 
-            HStack(spacing: 7) {
-                PinnedFilterChip(viewModel: viewModel)
-                // 押す前にキーが分かるよう、ボタンのすぐ横にも出す。ツールチップは
-                // ポインタを合わせてからでないと読めないため並べておく
-                KeycapView(key: "⇧⌘P")
-            }
+            PinnedFilterChip(viewModel: viewModel, showsKeyHint: true)
 
-            TemporaryModeChip(viewModel: viewModel)
+            TemporaryModeChip(viewModel: viewModel, showsKeyHint: true)
 
             Spacer(minLength: 8)
 

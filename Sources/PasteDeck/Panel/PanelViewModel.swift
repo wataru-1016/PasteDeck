@@ -18,7 +18,7 @@ final class PanelViewModel: ObservableObject {
     @Published var selectedKind: ItemKind?
     @Published private(set) var visible: [ClipboardItem] = []
     @Published var selectedID: UUID?
-    /// 一時履歴モード中か
+    /// シークレットモード中か
     @Published private(set) var isTemporaryMode = false
     /// クイックプレビュー表示中か
     @Published private(set) var isPreviewing = false
@@ -143,8 +143,11 @@ final class PanelViewModel: ObservableObject {
     var onDragEnded: ((_ didDrop: Bool) -> Void)?
     /// 画像カードの ⌘R。AppDelegate が OCRController へ繋ぐ
     var onRecognizeText: ((ClipboardItem) -> Void)?
-    /// 一時履歴モードの切替。AppDelegate が監視同期やアイコン更新とまとめて処理する
+    /// シークレットモードの切替。AppDelegate が監視同期やアイコン更新とまとめて処理する
     var onToggleTemporaryMode: (() -> Void)?
+    /// シークレットモードを切り替えるキーの表記（`⌥⇧⌘P` など）。キーは設定で変えられるため、
+    /// 表示のたびに AppDelegate へ尋ねる。登録できていないときは nil
+    var secretModeShortcutLabel: (() -> String?)?
 
     /// 進行中のドラッグ。AppKit 側は始めたセッションを保持しないため、終わるまでここで持つ。
     /// 入っている間は次のドラッグを始めない
@@ -219,7 +222,7 @@ final class PanelViewModel: ObservableObject {
         focusToken += 1
     }
 
-    // MARK: - 一時履歴モード
+    // MARK: - シークレットモード
 
     func toggleTemporaryMode() {
         onToggleTemporaryMode?()
@@ -228,11 +231,16 @@ final class PanelViewModel: ObservableObject {
     // MARK: - 種別フィルター
 
     func cycleKindFilter(reverse: Bool = false) {
-        selectedKind = SearchFilter.nextKind(after: selectedKind, reverse: reverse)
+        selectKindFilter(SearchFilter.nextKind(after: selectedKind, reverse: reverse))
     }
 
+    /// 種別を切り替えたら、選択を一覧の先頭へ戻す。前の種別で選んでいた項目が切り替え先にも
+    /// 残っていると選択が途中の行に留まり、切り替えるたびに見る位置が変わってしまうため
     func selectKindFilter(_ kind: ItemKind?) {
+        guard kind != selectedKind else { return }
         selectedKind = kind
+        // `visible` は上の代入の中で（`$selectedKind` の購読が同期で）新しい種別のものに替わっている
+        selectedID = visible.first?.id
     }
 
     // MARK: - クイックプレビュー

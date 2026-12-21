@@ -45,7 +45,7 @@ public enum PreviewRules {
         switch (pinnedOnly, kind) {
         case (false, nil):
             if isTemporaryMode {
-                return ("一時履歴モードです", "コピーした内容はメモリ上だけに残ります（終了時に破棄）")
+                return ("シークレットモードです", "コピーした内容はメモリ上だけに残ります（終了時に破棄）")
             }
             return ("コピーした内容がここに並びます", "テキスト・リンク・画像・ファイルに対応しています")
         case (true, nil):

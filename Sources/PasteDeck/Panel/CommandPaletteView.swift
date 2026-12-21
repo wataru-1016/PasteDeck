@@ -107,25 +107,24 @@ struct CommandPaletteView: View {
             }
 
             HStack(spacing: 7) {
-                KindFilterBar(viewModel: viewModel)
+                // キーの表示を省いても、Tab と ⇧⌘P は PanelController が受けるので効く
+                KindFilterBar(viewModel: viewModel, showsKeyHint: style.showsFilterKeycaps)
                 if style.compactsTemporaryModeChip {
-                    // コンパクトでは、ピンと一時履歴のチップ（どちらもアイコンだけ）を
+                    // コンパクトでは、ピンとシークレットモードのチップ（どちらもアイコンだけ）を
                     // 並べて段の右端へ寄せる。文字を出さないのは、段を窓の幅に収めるため
                     Spacer(minLength: 0)
                     PinnedFilterChip(viewModel: viewModel, showsTitle: style.showsPinnedChipTitle)
                     TemporaryModeChip(viewModel: viewModel, showsTitle: false)
                 } else {
-                    // キーの表示を省いても、Tab と ⇧⌘P は PanelController が受けるので効く
-                    if style.showsFilterKeycaps {
-                        KeycapView(key: "Tab")
-                    }
-                    PinnedFilterChip(viewModel: viewModel, showsTitle: style.showsPinnedChipTitle)
-                    // 押す前にキーが分かるよう、ボタンのすぐ横にも出す
-                    if style.showsFilterKeycaps {
-                        KeycapView(key: "⇧⌘P")
-                    }
+                    // 左は種別の絞り込み、右はピン留めとシークレットモードの切り替え。
+                    // 押す前にキーが分かるよう、キーをチップの中に薄い文字で添える
                     Spacer(minLength: 8)
-                    TemporaryModeChip(viewModel: viewModel)
+                    PinnedFilterChip(
+                        viewModel: viewModel,
+                        showsTitle: style.showsPinnedChipTitle,
+                        showsKeyHint: style.showsFilterKeycaps
+                    )
+                    TemporaryModeChip(viewModel: viewModel, showsKeyHint: style.showsFilterKeycaps)
                 }
             }
         }
