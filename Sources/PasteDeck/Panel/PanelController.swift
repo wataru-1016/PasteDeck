@@ -554,7 +554,12 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         switch event.keyCode {
         case 53:  // esc
-            viewModel.cancelEditing()
+            // リサイズ欄を開いているときは欄だけを閉じる。編集画面ごと閉じると描き込みが消える
+            if viewModel.isResizePanelOpen {
+                viewModel.closeResizePanel()
+            } else {
+                viewModel.cancelEditing()
+            }
             return nil
         case 36, 76:  // return / keypad enter
             guard modifiers.contains(.command) else { return nil }

@@ -45,6 +45,9 @@ final class PanelViewModel: ObservableObject {
             guard oldValue != imageTool else { return }
             // 入力途中の文字は道具を変えた時点で書き込む。捨てると打ち直しになる
             commitImageText()
+            // 文字サイズの欄はテキストの道具でしか出ない。打っている途中でボタンから道具を
+            // 替えると欄だけが消え、入力中の扱いが残って数字キーが道具の切り替えに効かなくなる
+            isEditingImageTextSize = false
             if imageTool == .highlighter && StrokeColor.choices.suffix(2).contains(where: { $0.color == imageColor }) {
                 imageColor = StrokeColor.choices[1].color
             }
@@ -61,7 +64,9 @@ final class PanelViewModel: ObservableObject {
     @Published var isEditingImageTextSize = false
     @Published var isEditingImageWidth = false
     @Published var imageResizeTarget: ImageResizeTarget = .original
-    @Published var imageExportFormat: ImageExportFormat = .png
+    /// 寸法のボタンから開くリサイズ欄を出しているか。
+    /// 開いている間は esc とキャンバスへのクリックが「欄を閉じる」に変わる
+    @Published private(set) var isResizePanelOpen = false
     @Published var imageExportFeedback: String?
     var onCopyExportedImage: ((URL) -> Bool)?
     var imageExportFormats: [ImageExportFormat] {
@@ -78,20 +83,46 @@ final class PanelViewModel: ObservableObject {
     func setResizePercent(_ percent: Int) {
         imageResizeTarget = percent == 100 ? .original : .percent(percent)
     }
-    func copyExportedImage() {
+    /// 書き出す幅の、切り抜き後の幅に対する割合（%）。幅をピクセルで指定したときも
+    /// スライダーと割合のボタンが追従するよう、指定のしかたに依らず実寸から求める
+    var imageResizePercent: Int {
+        guard imageCropSize.width > 0 else { return 100 }
+        return Int((imageOutputSize.width / imageCropSize.width * 100).rounded())
+    }
+
+    func toggleResizePanel() {
+        guard !isResizePanelOpen else {
+            closeResizePanel()
+            return
+        }
+        guard editingImage != nil else { return }
+        // 入力途中の文字は先に書き込む。欄を開いたまま打つと、どちらへ届くかが分からない
+        commitImageText()
+        isEditingImageTextSize = false
+        isResizePanelOpen = true
+    }
+
+    func closeResizePanel() {
+        isEditingImageWidth = false
+        isResizePanelOpen = false
+    }
+
+    /// 編集後の画像を、選んだ形式の一時ファイルにしてクリップボードへ入れる。
+    /// 履歴への保存（常に PNG）とは別の経路で、履歴には何も足さない
+    func copyExportedImage(as format: ImageExportFormat) {
         guard let source = editingImage, let item = editingImageItem else { return }
         commitImageText()
         guard let output = ImageAnnotationRenderer.render(source: source, edits: imageEdits, width: Int(imageOutputSize.width)),
               let imageSource = CGImageSourceCreateWithData(output.png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
-              let data = ImageAnnotationRenderer.encode(image, format: imageExportFormat, logicalScale: source.logicalScale),
-              let url = ImageFileExporter.write(data: data, item: item, fileExtension: imageExportFormat.fileExtension),
+              let data = ImageAnnotationRenderer.encode(image, format: format, logicalScale: source.logicalScale),
+              let url = ImageFileExporter.write(data: data, item: item, fileExtension: format.fileExtension),
               onCopyExportedImage?(url) == true else {
             imageEditError = "形式変換コピーに失敗しました"
             return
         }
         imageEditError = nil
-        let feedback = "\(imageExportFormat.label)・\(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) をコピーしました"
+        let feedback = "\(format.label)・\(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) をコピーしました"
         imageExportFeedback = feedback
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             if self?.imageExportFeedback == feedback { self?.imageExportFeedback = nil }
@@ -604,6 +635,9 @@ final class PanelViewModel: ObservableObject {
     /// - Parameter mode: 上書き（元のアイテムを書き換える）か、新規（元を残して増やす）か
     func commitImageEditing(mode: ImageSaveMode = .overwrite) {
         guard let item = editingImageItem else { return }
+        // 読み込み中と読み込みに失敗したときは、保存ボタンと同じく何もしない。
+        // 閉じてしまうと、保存したつもりで何も残っていないことに気づけない
+        guard editingImage != nil else { return }
         let wasQuickEdit = isQuickEditSession
         // 入力欄に残ったままの文字も書き込んでから保存する
         commitImageText()
@@ -715,6 +749,7 @@ final class PanelViewModel: ObservableObject {
         imageText = ""
         isEditingImageTextSize = false
         isEditingImageWidth = false
+        isResizePanelOpen = false
         imageResizeTarget = .original
         imageExportFeedback = nil
         imageEditError = nil

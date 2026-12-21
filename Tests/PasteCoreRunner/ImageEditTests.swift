@@ -57,6 +57,33 @@ func runImageEditTests(_ t: TestHarness) {
         t.expect(ImageEditRules.stampTextColor(for: yellow) == .black, "明るい色には黒文字")
         t.expect(ImageEditRules.stampTextColor(for: .black) == StrokeColor(red: 1, green: 1, blue: 1), "暗い色には白文字")
     }
+    t.run("道具の区切りは数字キーの並びを崩さない") { t in
+        // ツールバーは区切りごとに並べる。区切りが宣言順で飛び飛びだと、
+        // 見た目の並びと 1〜9、0 の割り当てが食い違う
+        var seen: [ImageToolGroup] = []
+        for tool in ImageTool.allCases where seen.last != tool.group {
+            t.expect(!seen.contains(tool.group), "\(tool) の区切りが宣言順で連続している")
+            seen.append(tool.group)
+        }
+        t.expect(seen == ImageToolGroup.allCases, "区切りは隠す・描く・図形と文字・切り抜きの順")
+        t.expect(ImageToolGroup.conceal.tools == [.redaction, .mosaic], "隠す道具")
+        t.expect(ImageToolGroup.draw.tools == [.pen, .highlighter], "描く道具")
+        t.expect(
+            ImageToolGroup.shape.tools == [.arrow, .rectangle, .ellipse, .text, .stamp],
+            "図形と文字の道具"
+        )
+        t.expect(ImageToolGroup.crop.tools == [.crop], "切り抜きの道具")
+    }
+    t.run("画像の外で押したときに始めない道具") { t in
+        // 押した 1 点がそのまま形になる道具は、画像の端へ寄せると意図しない場所に残る
+        for tool in [ImageTool.pen, .highlighter, .text, .stamp] {
+            t.expect(tool.startsOnImageOnly, "\(tool) は画像の上で押したときだけ始める")
+        }
+        // 範囲で決まる道具は、外から引き始めると端にぴったり揃えられる
+        for tool in [ImageTool.redaction, .mosaic, .arrow, .rectangle, .ellipse, .crop] {
+            t.expect(!tool.startsOnImageOnly, "\(tool) は画像の外から引き始められる")
+        }
+    }
     t.run("ハイライターと番号の描画判定") { t in
         for tool in [ImageTool.highlighter, .stamp] {
             t.expect(ImageEditRules.isDrawable(ImageStroke(tool: tool, points: [.zero], lineWidth: 4)), "一点は描画できる")

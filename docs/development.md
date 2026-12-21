@@ -27,7 +27,7 @@
 
 ```bash
 swift run PasteDeck             # .app を作らず直接実行
-swift run PasteCoreTestRunner   # コアロジックのテスト（231 件）
+swift run PasteCoreTestRunner   # コアロジックのテスト（233 件）
 ```
 
 アイコンはコードで描画しています。[scripts/generate-icon.swift](../scripts/generate-icon.swift) を編集 → 1024px PNG を生成 → `sips` で各解像度に縮小 → `iconutil` で `Resources/AppIcon.icns` に変換、という流れで差し替えられます。
