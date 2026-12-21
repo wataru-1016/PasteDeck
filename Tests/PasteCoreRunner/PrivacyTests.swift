@@ -175,7 +175,7 @@ func runPrivacyTests(_ t: TestHarness) {
         t.expect(plainPersistence.loadFlavors(id: id)?[CaptureRules.plainTextType] == Data("migrate me".utf8), "復号後も flavor 一致")
     }
 
-    print("HistoryStore（一時履歴モード）:")
+    print("HistoryStore（シークレットモード）:")
 
     t.run("通常履歴を隠し、一時操作をディスクへ書かず、終了時に破棄して復元する") { t in
         let root = makeTempRoot()
@@ -186,12 +186,12 @@ func runPrivacyTests(_ t: TestHarness) {
         let indexSnapshot = try Data(contentsOf: root.appendingPathComponent("items.json"))
 
         store.beginTemporaryMode()
-        t.expect(store.isTemporaryMode, "一時履歴モードが ON")
+        t.expect(store.isTemporaryMode, "シークレットモードが ON")
         t.expect(store.items.isEmpty, "通常履歴が隠れる")
 
         store.ingest(textContent("temp secret"))
         let tempID = try t.require(store.items.first?.id, "一時アイテム")
-        t.expect(store.items.map(\.preview) == ["temp secret"], "一時履歴に追加される")
+        t.expect(store.items.map(\.preview) == ["temp secret"], "シークレット履歴に追加される")
         t.expect(store.flavors(for: tempID)?[CaptureRules.plainTextType] == Data("temp secret".utf8), "flavors(for:) で読める")
         t.expect(store.flavorReader.loadFlavors(id: tempID)?[CaptureRules.plainTextType] == Data("temp secret".utf8), "flavorReader で読める")
         t.expect(
@@ -206,14 +206,14 @@ func runPrivacyTests(_ t: TestHarness) {
         t.expect(store.items[0].isPinned, "メモリ上でピン留めできる")
 
         let discarded = store.endTemporaryMode()
-        t.expect(!store.isTemporaryMode, "一時履歴モードが OFF")
+        t.expect(!store.isTemporaryMode, "シークレットモードが OFF")
         t.expect(discarded == [tempID], "破棄 ID が返る")
         t.expect(store.items.map(\.id) == [normalID], "通常履歴が復元される")
         t.expect(store.flavors(for: tempID) == nil, "一時アイテムの実データが消えている")
         t.expect(store.flavorReader.loadFlavors(id: normalID)?[CaptureRules.plainTextType] == Data("normal item".utf8), "通常 flavorReader が戻る")
     }
 
-    t.run("一時履歴モード中に保持ポリシーを変えても復帰後に通常履歴へ反映される") { t in
+    t.run("シークレットモード中に保持ポリシーを変えても復帰後に通常履歴へ反映される") { t in
         let root = makeTempRoot()
         let store = HistoryStore(persistence: try Persistence(rootURL: root))
         store.ingest(textContent("old item"), at: Date(timeIntervalSinceNow: -3600))
@@ -275,16 +275,16 @@ func runPrivacyTests(_ t: TestHarness) {
         t.expect(apps.map(\.name) == ["alpha"], "大文字小文字を問わず削除できる")
     }
 
-    print("PreviewRules（一時履歴モード）:")
+    print("PreviewRules（シークレットモード）:")
 
-    t.run("一時履歴モード中の空状態メッセージ") { t in
+    t.run("シークレットモード中の空状態メッセージ") { t in
         let tempEmpty = PreviewRules.emptyStateMessage(
             query: "",
             pinnedOnly: false,
             kind: nil,
             isTemporaryMode: true
         )
-        t.expect(tempEmpty.title == "一時履歴モードです", "一時モードのタイトル")
+        t.expect(tempEmpty.title == "シークレットモードです", "一時モードのタイトル")
         t.expect(tempEmpty.subtitle != nil, "説明文が付く")
 
         let normalEmpty = PreviewRules.emptyStateMessage(

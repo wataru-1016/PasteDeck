@@ -30,7 +30,7 @@ public enum HotkeyAction: String, CaseIterable, Equatable, Sendable {
         switch self {
         case .panel: return "履歴パネル"
         case .ocr: return "画面読み取り"
-        case .temporaryMode: return "一時履歴モード"
+        case .temporaryMode: return "シークレットモード"
         }
     }
 

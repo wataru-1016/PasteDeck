@@ -92,7 +92,7 @@ struct ItemCardView: View {
             // 押せるキーをカード自身に出しておく。ヒント欄に「⌘1〜9」とだけ書いても、
             // 何枚目が何番なのかは数えないと分からない
             if let quickPasteKey {
-                KeycapView(key: quickPasteKey, fontSize: 10, minWidth: 24)
+                KeycapView(key: quickPasteKey, fontSize: 10, isFramed: false)
                     // 長いアプリ名との横幅の取り合いで潰れないようにする。
                     // 「⌘…」と切られては、どのキーなのか読めない
                     .fixedSize()

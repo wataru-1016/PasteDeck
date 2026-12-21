@@ -57,7 +57,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         keyEquivalent: ""
     )
     private let temporaryModeItem = NSMenuItem(
-        title: "一時履歴モード",
+        title: "シークレットモード",
         action: #selector(toggleTemporaryMode),
         keyEquivalent: ""
     )
@@ -155,10 +155,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func applyIcon(_ state: StatusIconState) {
-        let symbolName = (state == .idle && isTemporaryMode) ? "eye.slash" : state.symbolName
+        if state == .idle && isTemporaryMode {
+            statusItem.button?.image = .secretModeIcon(accessibilityDescription: "PasteDeck（シークレットモード）")
+            return
+        }
         statusItem.button?.image = NSImage(
-            systemSymbolName: symbolName,
-            accessibilityDescription: isTemporaryMode ? "PasteDeck（一時履歴モード）" : "PasteDeck"
+            systemSymbolName: state.symbolName,
+            accessibilityDescription: isTemporaryMode ? "PasteDeck（シークレットモード）" : "PasteDeck"
         )
     }
 
@@ -431,7 +434,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         encryptionItem.state = store.persistence.isEncrypted ? .on : .off
         if store.isTemporaryMode {
-            encryptionItem.title = "履歴を暗号化（一時履歴モード中は変更できません）"
+            encryptionItem.title = "履歴を暗号化（シークレットモード中は変更できません）"
             encryptionItem.isEnabled = false
         } else {
             encryptionItem.title = "履歴を暗号化（AES-256）"
@@ -561,9 +564,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = store.isTemporaryMode ? "一時履歴を消去しますか？" : "履歴を消去しますか？"
+        alert.messageText = store.isTemporaryMode ? "シークレット履歴を消去しますか？" : "履歴を消去しますか？"
         alert.informativeText = store.isTemporaryMode
-            ? "一時履歴のうちピン留めされていない \(count) 件を削除します。この操作は取り消せません。"
+            ? "シークレット履歴のうちピン留めされていない \(count) 件を削除します。この操作は取り消せません。"
             : "ピン留めされていない \(count) 件の履歴を削除します。この操作は取り消せません。"
         alert.addButton(withTitle: "消去")
         alert.addButton(withTitle: "キャンセル")

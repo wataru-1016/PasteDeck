@@ -1,7 +1,7 @@
 import Foundation
 
 /// バックグラウンドスレッドから安全に flavor を読み込むためのリーダー。
-/// 一時履歴モードではメモリ上のストア、通常モードでは現在の `Persistence` を参照する
+/// シークレットモードではメモリ上のストア、通常モードでは現在の `Persistence` を参照する
 public struct FlavorReader: Sendable {
     private let loader: @Sendable (UUID) -> [String: Data]?
 
@@ -14,7 +14,7 @@ public struct FlavorReader: Sendable {
     }
 }
 
-/// 一時履歴モード用のスレッドセーフなメモリ内 flavor ストア
+/// シークレットモード用のスレッドセーフなメモリ内 flavor ストア
 public final class MemoryFlavorStore: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [UUID: [String: Data]] = [:]

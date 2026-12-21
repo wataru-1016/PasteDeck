@@ -15,7 +15,7 @@ func runHotkeyActionTests(_ t: TestHarness) {
     t.run("押されたキーの carbonID から action を逆引きできる") { t in
         t.expect(HotkeyAction.action(forCarbonID: 1) == .panel, "1 は履歴パネル")
         t.expect(HotkeyAction.action(forCarbonID: 2) == .ocr, "2 は画面読み取り")
-        t.expect(HotkeyAction.action(forCarbonID: 3) == .temporaryMode, "3 は一時履歴モード")
+        t.expect(HotkeyAction.action(forCarbonID: 3) == .temporaryMode, "3 はシークレットモード")
     }
 
     t.run("知らない carbonID は nil にする") { t in
@@ -62,6 +62,6 @@ func runHotkeyActionTests(_ t: TestHarness) {
         }
         t.expect(HotkeyAction.panel.displayName == "履歴パネル", "履歴パネル")
         t.expect(HotkeyAction.ocr.displayName == "画面読み取り", "画面読み取り")
-        t.expect(HotkeyAction.temporaryMode.displayName == "一時履歴モード", "一時履歴モード")
+        t.expect(HotkeyAction.temporaryMode.displayName == "シークレットモード", "シークレットモード")
     }
 }

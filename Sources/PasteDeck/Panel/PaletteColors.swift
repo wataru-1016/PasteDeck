@@ -57,7 +57,7 @@ struct PaletteColors {
     let fileTint: Color
     /// 種別の札の下地。札の文字は種別の色、下地はその色をこの不透明度で敷く
     let kindBadgeFillOpacity: Double
-    /// 一時履歴モードの帯と、複数選択の帯
+    /// シークレットモードの帯と、複数選択の帯
     let temporaryModeText: Color
     let temporaryModeFill: Color
     let selectionBarFill: Color

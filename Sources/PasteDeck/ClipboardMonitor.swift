@@ -39,7 +39,7 @@ final class ClipboardMonitor {
     }
 
     /// 現在の `changeCount` を取り込み済みとして記録する。
-    /// 一時履歴モード終了時に、モード中の最後のコピーを通常履歴へ再取り込みしないために使う
+    /// シークレットモード終了時に、モード中の最後のコピーを通常履歴へ再取り込みしないために使う
     func syncChangeCount() {
         lastChangeCount = NSPasteboard.general.changeCount
     }

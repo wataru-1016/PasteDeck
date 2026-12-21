@@ -74,7 +74,7 @@ struct PaletteItemRow: View {
         // 何行目が何番なのかは数えないと分からない
         ZStack {
             if let quickPasteKey {
-                KeycapView(key: quickPasteKey, fontSize: 10, minWidth: 24)
+                KeycapView(key: quickPasteKey, fontSize: 10, isFramed: false)
                     .fixedSize()
                     .help("\(quickPasteKey) でこの項目を貼り付け")
             }

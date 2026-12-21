@@ -86,6 +86,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.onToggleTemporaryMode = { [weak self] in
             self?.toggleTemporaryMode()
         }
+        viewModel.secretModeShortcutLabel = { [weak self] in
+            // 登録できていないキーは案内しない（押しても効かないため）
+            guard let settings = self?.shortcutSettings, settings.isRegistered(.temporaryMode) else { return nil }
+            return settings.shortcut(for: .temporaryMode).displayString
+        }
 
         hotkeyManager = HotkeyManager(shortcuts: HotkeyPreferences.loadAll()) { [weak self] action in
             switch action {
@@ -152,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
-    // MARK: - 一時履歴モード
+    // MARK: - シークレットモード
 
     private func toggleTemporaryMode() {
         if store.isTemporaryMode {

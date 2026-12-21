@@ -44,7 +44,7 @@ enum ImageFileExporter {
     }
 
     /// 指定したアイテムの一時書き出しディレクトリを削除する。
-    /// 一時履歴モード終了時やアプリ終了時に、書き出し済みの画像ファイルを残さないために使う
+    /// シークレットモード終了時やアプリ終了時に、書き出し済みの画像ファイルを残さないために使う
     static func remove(ids: [UUID]) {
         guard !ids.isEmpty else { return }
         let manager = FileManager.default

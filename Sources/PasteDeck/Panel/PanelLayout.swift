@@ -3,7 +3,7 @@ import AppKit
 /// 表示スタイルごとの窓の置き場所と、選択を動かすキーの割り当て。
 /// どれも画面の情報を受け取って結果を返すだけの計算にしてある
 enum PanelLayout {
-    /// コマンドパレットの基本の大きさ。左に 9 行（⌘1〜⌘9）と 2 段のキーヒントが収まり、
+    /// コマンドパレットの基本の大きさ。左に 9 行（⌘1〜⌘9）と 1 段のキーヒントが収まり、
     /// 右のプレビューにも十分な幅が残る大きさにする
     static let paletteSize = CGSize(width: 840, height: 600)
     /// 画面の上端からパレットの上端までの距離（画面の高さに対する割合）。
@@ -24,14 +24,14 @@ enum PanelLayout {
     static let paletteRowSpacing: CGFloat = 2
     static let paletteListPadding: CGFloat = 8
 
-    /// コンパクトパレットの幅。上部 2 段目（種別チップと、右端のピン・一時履歴のチップ（どちらも
+    /// コンパクトパレットの幅。上部 2 段目（種別チップと、右端のピン・シークレットモードのチップ（どちらも
     /// アイコンだけ））が収まる範囲で詰める。2 段目の中身は、実機のスクリーンショットで測ると
     /// 約 338pt。これに上部の左右の余白（`compactHeaderHorizontalPadding` × 2 = 24pt）を足した
     /// 362pt が窓に必要な幅で、2pt の余裕を持たせる。
     /// 窓がこれより狭いと、中身が窓の左右へはみ出して切れ、角丸が欠けて見える
-    /// （360pt のときに左右 5pt ずつ切れていた）。一時履歴モード中もチップはアイコンだけの
+    /// （360pt のときに左右 5pt ずつ切れていた）。シークレットモード中もチップはアイコンだけの
     /// ままにして、段が窓からはみ出さないようにする。
-    /// 一時履歴モードの帯と複数選択の帯は、この幅では短い文に替える（`TemporaryModeBanner` /
+    /// シークレットモードの帯と複数選択の帯は、この幅では短い文に替える（`TemporaryModeBanner` /
     /// `SelectionStatusBar` の `isCompact`）
     static let compactPaletteWidth: CGFloat = 364
     /// コンパクトパレットの上部の左右の余白。通常のパレット（16pt）より詰める
@@ -75,7 +75,7 @@ enum PanelLayout {
     }
 
     /// コンパクトパレットの窓の高さ（上部 + 区切り線 + リスト 5 行ぶん）。
-    /// 一時履歴モードや複数選択の帯が出ている間は、帯の分だけリストが縮む（窓は伸ばさない。
+    /// シークレットモードや複数選択の帯が出ている間は、帯の分だけリストが縮む（窓は伸ばさない。
     /// 帯のたびに窓を伸縮させると、拡大プレビューや編集で広げて戻す動きと競合するため）
     static var compactPaletteHeight: CGFloat {
         compactHeaderHeight + paletteSeparatorThickness + paletteListHeight(rows: compactListRowCount)
