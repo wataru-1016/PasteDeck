@@ -128,6 +128,8 @@ struct PinnedFilterChip: View {
 /// 一時履歴モードの切り替えチップ
 struct TemporaryModeChip: View {
     @ObservedObject var viewModel: PanelViewModel
+    /// モード中に「一時履歴」の文字を出すか。コンパクトパレットは幅を詰めるためアイコンだけにする
+    var showsTitle = true
     @Environment(\.paletteColors) private var palette
 
     var body: some View {
@@ -135,7 +137,16 @@ struct TemporaryModeChip: View {
             viewModel.toggleTemporaryMode()
         } label: {
             if viewModel.isTemporaryMode {
-                Label("一時履歴", systemImage: "eye.slash.fill")
+                // 文字を出すときは従来の Label のまま。アイコンだけにしても、
+                // 読み上げには Label の題がそのまま使われる
+                Group {
+                    if showsTitle {
+                        Label("一時履歴", systemImage: "eye.slash.fill")
+                    } else {
+                        Label("一時履歴", systemImage: "eye.slash.fill")
+                            .labelStyle(.iconOnly)
+                    }
+                }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)

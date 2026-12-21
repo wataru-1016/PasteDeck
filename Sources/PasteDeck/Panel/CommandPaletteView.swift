@@ -104,26 +104,27 @@ struct CommandPaletteView: View {
                 if style.showsVisibleCount {
                     VisibleCountLabel(viewModel: viewModel)
                 }
-                // コンパクトでは一時履歴のチップを検索欄の右に置く。一時履歴モード中に
-                // チップへ文字が付いて広がった分は、検索欄が縮んで吸収する
-                if style.placesTemporaryModeChipBesideSearch {
-                    TemporaryModeChip(viewModel: viewModel)
-                }
             }
 
             HStack(spacing: 7) {
                 KindFilterBar(viewModel: viewModel)
-                // キーの表示を省いても、Tab と ⇧⌘P は PanelController が受けるので効く
-                if style.showsFilterKeycaps {
-                    KeycapView(key: "Tab")
-                }
-                PinnedFilterChip(viewModel: viewModel, showsTitle: style.showsPinnedChipTitle)
-                // 押す前にキーが分かるよう、ボタンのすぐ横にも出す
-                if style.showsFilterKeycaps {
-                    KeycapView(key: "⇧⌘P")
-                }
-                Spacer(minLength: 8)
-                if !style.placesTemporaryModeChipBesideSearch {
+                if style.compactsTemporaryModeChip {
+                    // コンパクトでは、ピンと一時履歴のチップ（どちらもアイコンだけ）を
+                    // 並べて段の右端へ寄せる。文字を出さないのは、段を窓の幅に収めるため
+                    Spacer(minLength: 0)
+                    PinnedFilterChip(viewModel: viewModel, showsTitle: style.showsPinnedChipTitle)
+                    TemporaryModeChip(viewModel: viewModel, showsTitle: false)
+                } else {
+                    // キーの表示を省いても、Tab と ⇧⌘P は PanelController が受けるので効く
+                    if style.showsFilterKeycaps {
+                        KeycapView(key: "Tab")
+                    }
+                    PinnedFilterChip(viewModel: viewModel, showsTitle: style.showsPinnedChipTitle)
+                    // 押す前にキーが分かるよう、ボタンのすぐ横にも出す
+                    if style.showsFilterKeycaps {
+                        KeycapView(key: "⇧⌘P")
+                    }
+                    Spacer(minLength: 8)
                     TemporaryModeChip(viewModel: viewModel)
                 }
             }

@@ -108,9 +108,11 @@ enum PanelStyle: String, CaseIterable {
         }
     }
 
-    /// 一時履歴のチップを、絞り込みの段ではなく検索欄の右に置くか。
-    /// コンパクトは絞り込みの段の幅で窓の幅が決まるため、段を短くしてその分だけ窓を詰める
-    var placesTemporaryModeChipBesideSearch: Bool {
+    /// ピンと一時履歴のチップを並べて絞り込みの段の右端へ寄せ、
+    /// 一時履歴モード中も「一時履歴」の文字を出さずアイコンだけにするか。
+    /// コンパクトは絞り込みの段の幅で窓の幅が決まるため、文字で広がると段が窓に収まらない
+    /// （モード中であることは、チップの色とすぐ下の帯で分かる）
+    var compactsTemporaryModeChip: Bool {
         switch self {
         case .compactPalette: return true
         case .bottomBar, .commandPalette: return false
