@@ -129,7 +129,10 @@ struct CommandPaletteView: View {
                 }
             }
         }
-        .padding(.horizontal, Self.horizontalPadding)
+        .padding(
+            .horizontal,
+            style.isCompactLayout ? PanelLayout.compactHeaderHorizontalPadding : Self.horizontalPadding
+        )
         .padding(.top, 14)
         .padding(.bottom, 10)
         // コンパクトでは窓の高さを「上部 + リスト 5 行ぶん」で計算しているため、上部の高さを固定する

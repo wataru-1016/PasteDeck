@@ -179,8 +179,13 @@ struct PaletteItemRow: View {
 /// 縮小したものをキャッシュする）。暗号化された履歴も `FlavorReader` が復号して渡すため、
 /// 行の描画では重い処理をしない。読み込み中と読み込めなかったときは種別アイコンを出す
 private struct PaletteRowThumbnail<Placeholder: View>: View {
-    /// 行の高さ（44pt）に収まる大きさ。縦横比は保ったまま、この枠の内側に収める
-    private static var maxSize: CGSize { CGSize(width: 44, height: 30) }
+    /// 行の上下に空ける余白。サムネイルは行の高さからこの分だけを引いた高さまで使う
+    private static var verticalInset: CGFloat { 2 }
+    /// 行の高さ（44pt）ぎりぎりまで使う大きさ。縦横比は保ったまま、この枠の内側に収める。
+    /// 幅は、横長の画像でも要約の文字を押しつぶさない範囲に抑える
+    private static var maxSize: CGSize {
+        CGSize(width: 64, height: PaletteItemRow.rowHeight - verticalInset * 2)
+    }
     private static var cornerRadius: CGFloat { 4 }
     private static var strokeWidth: CGFloat { 1 }
 

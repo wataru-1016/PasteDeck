@@ -24,15 +24,18 @@ enum PanelLayout {
     static let paletteRowSpacing: CGFloat = 2
     static let paletteListPadding: CGFloat = 8
 
-    /// コンパクトパレットの幅。上部 2 段目（種別チップとピンのチップ（アイコンだけ））が切れない
-    /// 範囲で、縦リストの 1 列ぶん（通常のパレットの左列と同じ 360pt）まで詰める。
-    /// 2 段目は、種別チップ・ピンのチップ・一時履歴のチップ（どちらもアイコンだけ）が並ぶ。
-    /// 実機の画面で測ると、左右の余白込みで約 354pt（種別チップ 245 + 間隔 14 + ピン 26 +
-    /// 間隔 7 + 一時履歴 30 + 余白 32）で、余った分は種別チップと右端の 2 つの間に入る。一時履歴モード中もチップは
-    /// アイコンだけのままにして、段が窓からはみ出さないようにする。
+    /// コンパクトパレットの幅。上部 2 段目（種別チップと、右端のピン・一時履歴のチップ（どちらも
+    /// アイコンだけ））が収まる範囲で詰める。2 段目の中身は、実機のスクリーンショットで測ると
+    /// 約 338pt。これに上部の左右の余白（`compactHeaderHorizontalPadding` × 2 = 24pt）を足した
+    /// 362pt が窓に必要な幅で、2pt の余裕を持たせる。
+    /// 窓がこれより狭いと、中身が窓の左右へはみ出して切れ、角丸が欠けて見える
+    /// （360pt のときに左右 5pt ずつ切れていた）。一時履歴モード中もチップはアイコンだけの
+    /// ままにして、段が窓からはみ出さないようにする。
     /// 一時履歴モードの帯と複数選択の帯は、この幅では短い文に替える（`TemporaryModeBanner` /
     /// `SelectionStatusBar` の `isCompact`）
-    static let compactPaletteWidth: CGFloat = 360
+    static let compactPaletteWidth: CGFloat = 364
+    /// コンパクトパレットの上部の左右の余白。通常のパレット（16pt）より詰める
+    static let compactHeaderHorizontalPadding: CGFloat = 12
     /// コンパクトパレットで一度に見せる行の数
     static let compactListRowCount = 5
     /// コンパクトパレットの上部（検索欄と絞り込みの 2 段）の高さ。中身はおよそ 85pt
