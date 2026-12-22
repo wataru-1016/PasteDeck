@@ -512,6 +512,28 @@ func runImageEditTests(_ t: TestHarness) {
             isClose(large, ImageEditRules.clampedFontSize(large, forImageSize: largeImage)),
             "既定値は指定できる範囲に入っている"
         )
+
+        // 小さすぎて読めない既定値に戻さないための歯止め
+        t.expect(isClose(small, 24), "小さな画像でも読める下限から始まる")
+        t.expect(
+            large >= min(largeImage.width, largeImage.height) * 0.04 - 1,
+            "大きい画像では短辺の 4% ほどになる"
+        )
+
+        let hugeImage = CGSize(width: 5000, height: 5000)
+        t.expect(
+            ImageEditRules.defaultFontSize(forImageSize: hugeImage) > large,
+            "巨大な画像でも線幅の上限に引きずられず、画像に合わせて大きくなる"
+        )
+
+        let tinyImage = CGSize(width: 40, height: 30)
+        t.expect(
+            isClose(
+                ImageEditRules.defaultFontSize(forImageSize: tinyImage),
+                ImageEditRules.maxFontSize(forImageSize: tinyImage).rounded()
+            ),
+            "ごく小さな画像では、下限より指定できる上限を優先する"
+        )
     }
 
     t.run("数値欄に打った文字列をピクセル値として読む") { t in
