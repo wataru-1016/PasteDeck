@@ -19,10 +19,10 @@ struct ImageSelectionOverlay {
     func draw(in context: GraphicsContext) {
         let handles = ImageEditRules.handles(of: stroke, textSize: ImageTextStyle.size)
         if let frame = frame(hasHandles: !handles.isEmpty) {
-            outline(Path(frame), in: context)
+            Self.outline(Path(frame), in: context)
         }
         for handle in handles {
-            drawHandle(at: canvasPoint(handle.point), in: context)
+            Self.drawHandle(at: canvasPoint(handle.point), in: context)
         }
     }
 
@@ -38,20 +38,21 @@ struct ImageSelectionOverlay {
         return hasHandles ? rect : rect.insetBy(dx: -Self.frameGap, dy: -Self.frameGap)
     }
 
-    private func outline(_ path: Path, in context: GraphicsContext) {
-        context.stroke(path, with: .color(.white), lineWidth: Self.lineWidth + Self.haloWidth * 2)
-        context.stroke(path, with: .color(.accentColor), lineWidth: Self.lineWidth)
+    private static func outline(_ path: Path, in context: GraphicsContext) {
+        context.stroke(path, with: .color(.white), lineWidth: lineWidth + haloWidth * 2)
+        context.stroke(path, with: .color(.accentColor), lineWidth: lineWidth)
     }
 
-    private func drawHandle(at center: CGPoint, in context: GraphicsContext) {
-        let radius = Self.handleDiameter / 2
+    /// つまみ 1 つ。入力中の文字の欄でも同じものを出す
+    static func drawHandle(at center: CGPoint, in context: GraphicsContext) {
+        let radius = handleDiameter / 2
         let circle = Path(ellipseIn: CGRect(
             x: center.x - radius, y: center.y - radius,
-            width: Self.handleDiameter, height: Self.handleDiameter
+            width: handleDiameter, height: handleDiameter
         ))
         outline(circle, in: context)
         context.fill(circle, with: .color(.white))
-        context.stroke(circle, with: .color(.accentColor), lineWidth: Self.lineWidth)
+        context.stroke(circle, with: .color(.accentColor), lineWidth: lineWidth)
     }
 
     private func canvasPoint(_ point: CGPoint) -> CGPoint {

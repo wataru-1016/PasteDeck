@@ -95,8 +95,10 @@ struct ImageEditingKeyHandler {
     }
 
     /// 文字を書き込んでいる間のキー操作。
-    /// 打った文字が入力欄へ届くよう、確定（↩）・改行（⇧↩ と ⌥↩）・取り消し（esc）以外はすべて通す
+    /// 打った文字が入力欄へ届くよう、確定（↩）・改行（⇧↩ と ⌥↩）・取り消し（esc）・
+    /// 文字サイズの増減（⌘+ と ⌘-）以外はすべて通す
     private func handleTextKey(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> NSEvent? {
+        if changeFontSize(event, modifiers: modifiers) { return nil }
         switch event.keyCode {
         case 53:  // esc
             editor.cancelImageText()
@@ -120,6 +122,26 @@ struct ImageEditingKeyHandler {
         default:
             return event
         }
+    }
+
+    /// 画像に文字を打っている間の ⌘+ と ⌘- なら、大きさを変えて true を返す。
+    /// 日本語入力の変換中は `handle` を通らないので、これだけを直に呼ぶ
+    func changeFontSize(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard editor.isTypingImageText, !editor.isEditingImageTextSize,
+              let step = Self.fontSizeStep(for: event, modifiers: modifiers)
+        else { return false }
+        editor.changeEntryFontSize(by: step)
+        return true
+    }
+
+    /// ⌘+ と ⌘- なら、文字サイズの増減。⇧ で変わる前とあとの文字の、両方を見る。
+    /// JIS 配列の ⇧⌘; は、片方が `;` のままで、もう片方だけが `+` になる
+    private static func fontSizeStep(for event: NSEvent, modifiers: NSEvent.ModifierFlags) -> CGFloat? {
+        guard modifiers == .command || modifiers == [.command, .shift] else { return nil }
+        return ImageEditRules.fontSizeStep(
+            forKeyCharacters: [event.charactersIgnoringModifiers, event.characters].compactMap { $0 },
+            isShifted: modifiers.contains(.shift)
+        )
     }
 
     /// ⌘↩ は上書き、⇧⌘↩ は新規。⇧ の有無だけで元画像が残るかどうかが変わるため、
