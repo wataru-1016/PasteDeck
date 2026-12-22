@@ -50,7 +50,7 @@ final class PanelViewModel: ObservableObject {
     var isImageEditing: Bool { imageEditor.isEditing }
     /// 現在の状態に応じたパネルの高さモード
     var panelHeightMode: PanelHeightMode {
-        if isImageEditing { return .imageEditing }
+        if isImageEditing { return .imageEditing(imageSize: imageEditor.editingImage?.size) }
         if editingItem != nil { return .textEditing }
         if isPreviewing { return .preview }
         return .compact
@@ -95,6 +95,8 @@ final class PanelViewModel: ObservableObject {
         imageEditor.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        // 画像の大きさは読み込むまで分からない。分かった時点でパネルの大きさを合わせる
+        imageEditor.onImageLoaded = { [weak self] in self?.notifyHeightModeIfNeeded() }
 
         store.$isTemporaryMode
             .dropFirst()

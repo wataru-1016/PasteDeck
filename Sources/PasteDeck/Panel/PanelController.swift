@@ -18,13 +18,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// 画像編集よりは控えめにして「閲覧だけ」と「描き込み」の切り替えを直感的にする
     private static let previewHeightRatio: CGFloat = 0.72
     private static let minPreviewPanelHeight: CGFloat = 560
-    /// 画像編集中の高さ。340pt のままではキャンバスが小さすぎて塗る場所を狙えない。
-    /// 固定値ではなく画面の高さに対する割合で決める。固定だと、広いディスプレイほど
-    /// 上下に余白ばかりが残り、画面の割にキャンバスが小さいままになる
-    private static let editingHeightRatio: CGFloat = 0.88
-    /// 画面が高ければ割合で伸びるが、低い画面でもここまでは確保しようとする
-    /// （画面の高さ自体が足りなければ、下の `min` で画面に収まるほうを採る）
-    private static let minEditingPanelHeight: CGFloat = 720
     private static let showDuration: TimeInterval = 0.22
     private static let hideDuration: TimeInterval = 0.16
     private static let resizeDuration: TimeInterval = 0.18
@@ -45,7 +38,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var holdRequiredModifiers: HotkeyShortcut.Modifiers = []
     private(set) var isShown = false
     private var isAnimatingOut = false
-    /// いま中身に与えている高さ。画像編集の間だけ `editingPanelHeight` になる（下端バー用）
+    /// いま中身に与えている高さ。プレビューと画像編集の間だけ `panelHeight` より高くなる（下端バー用）
     private var contentHeight = PanelController.panelHeight
     /// 表示中のスタイル。開くときに設定から読み、閉じるまで変えない。
     /// 開いている間に切り替えると、窓の置き方と中身の並びが食い違うため
@@ -55,6 +48,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// コンパクトパレットで、拡大プレビューとテキスト編集の間だけ広げる枠
     /// （通常のコマンドパレットと同じ大きさ）。開いたときと同じ画面から計算して覚えておく
     private var paletteExpandedFrame: NSRect = .zero
+    /// コマンドパレットの窓が向かっている枠。アニメーションの途中では `panel.frame` が追いついていない
+    private var paletteTargetFrame: NSRect = .zero
 
     /// 貼り付け実行時の処理。AppDelegate が設定する
     var onPaste: ((ClipboardItem, _ alternate: Bool) -> Void)?
@@ -298,6 +293,7 @@ final class PanelController: NSObject, NSWindowDelegate {
                 : paletteExpandedFrame
         }
         paletteBaseFrame = frame
+        paletteTargetFrame = frame
 
         viewModel.panelWillShow()
         panel.alphaValue = 0
@@ -566,9 +562,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .preview:
             let preferred = max(visibleFrame.height * previewHeightRatio, minPreviewPanelHeight)
             return min(preferred, visibleFrame.height)
-        case .imageEditing:
-            let preferred = max(visibleFrame.height * editingHeightRatio, minEditingPanelHeight)
-            return min(preferred, visibleFrame.height)
+        case .imageEditing(let imageSize):
+            // 340pt のままではキャンバスが小さすぎて塗る場所を狙えない。
+            // 幅は画面いっぱいで変わらないので、画像に合わせるのは高さだけ
+            return PanelLayout.imageEditingSize(forImageSize: imageSize, in: visibleFrame, margin: 0).height
         }
     }
 
@@ -616,15 +613,21 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func setPaletteSize(for mode: PanelHeightMode) {
         let target: NSRect
         switch mode {
-        case .imageEditing:
+        case .imageEditing(let imageSize):
             guard let screen = panel.screen ?? screenWithMouse() else { return }
-            target = PanelLayout.paletteEditingFrame(in: screen.visibleFrame)
+            target = PanelLayout.paletteEditingFrame(
+                forImageSize: imageSize,
+                around: paletteBaseFrame,
+                in: screen.visibleFrame
+            )
         case .preview, .textEditing:
             target = activeStyle.expandsForOverlays ? paletteExpandedFrame : paletteBaseFrame
         case .compact:
             target = paletteBaseFrame
         }
-        guard target != panel.frame else { return }
+        // いまの枠と比べると、広がり始める前に閉じたとき「もう元の枠にある」とみなして戻し損ねる
+        guard target != paletteTargetFrame else { return }
+        paletteTargetFrame = target
 
         // 中身は常に窓いっぱいに張ってあるので、枠を動かすだけで追従する
         animate(to: target, duration: Self.resizeDuration) { [weak self] in
