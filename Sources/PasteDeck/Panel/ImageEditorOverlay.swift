@@ -56,7 +56,7 @@ extension ImageTool {
         return NumberKeyRules.toolKeyLabel(forIndex: index) ?? ""
     }
 
-    /// ボタンのツールチップ。アイコンだけのボタンなので、名前とキーと使い方をここで補う
+    /// ボタンのツールチップ。ボタンに出るのはアイコンとキーだけなので、名前と使い方をここで補う
     var helpText: String {
         "\(label)（\(shortcutKey)）\n\(hint)"
     }
@@ -82,11 +82,19 @@ extension ImageSaveMode {
         }
     }
 
+    /// 保存のキー。割り当ては `ImageEditingKeyHandler.saveMode(for:)` と合わせる
+    var shortcutKey: String {
+        switch self {
+        case .overwrite: return "⌘↩"
+        case .addNew: return "⇧⌘↩"
+        }
+    }
+
     /// 押す前に取り違えないための補助説明。上書きは元の画像が戻せない
     var help: String {
         switch self {
-        case .overwrite: return "元の画像を編集後の画像で置き換えます（⌘↩）"
-        case .addNew: return "元の画像を残したまま、編集後の画像を履歴へ追加します（⇧⌘↩）"
+        case .overwrite: return "元の画像を編集後の画像で置き換えます（\(shortcutKey)）"
+        case .addNew: return "元の画像を残したまま、編集後の画像を履歴へ追加します（\(shortcutKey)）"
         }
     }
 }
@@ -126,6 +134,8 @@ struct ImageEditorOverlay: View {
         static let cardMargin: CGFloat = 20
         static let sectionSpacing: CGFloat = 12
         static let toolStripPadding: CGFloat = 3
+        /// 道具の列の枠の高さ。アイコンだけを囲み、キーは枠の下に出す
+        static let toolStripFrameHeight = CircleIconButtonStyle.diameter + toolStripPadding * 2
         /// 広い画面では横にも大きく使う。上限を設けているのは、際限なく広げると
         /// 縦長の画像で左右がただの余白になり、道具の並びだけが遠くなるため
         static let maxCardWidth: CGFloat = 1440
@@ -140,6 +150,8 @@ struct ImageEditorOverlay: View {
         static let resizePanelGap: CGFloat = 8
     }
 
+    private static let cancelKey = "esc"
+
     /// 下段の設定と出力が 1 行に並ぶ、いちばん狭い窓の幅。
     /// 実測で要る幅は 1000pt（出力の寸法が「5000 × 5000 px」のとき）で、桁が増える分の余裕を足してある
     static let minSingleRowWidth: CGFloat = 1020
@@ -148,7 +160,7 @@ struct ImageEditorOverlay: View {
     /// 窓を画像に合わせる計算（`PanelLayout.imageEditingSize`）に使う
     static func chrome(windowWidth: CGFloat) -> CGSize {
         let margins = (Metrics.cardMargin + Metrics.cardPadding + ImageEditCanvas.margin) * 2
-        let topBar = CircleIconButtonStyle.diameter + Metrics.toolStripPadding * 2
+        let topBar = Metrics.toolStripPadding + CircleIconButtonStyle.height
         let bottomBar = windowWidth >= minSingleRowWidth
             ? Metrics.settingsRowHeight
             : Metrics.settingsRowHeight * 2 + Metrics.settingsRowSpacing
@@ -192,35 +204,82 @@ struct ImageEditorOverlay: View {
 
     // MARK: - 上段（キャンセル・道具・保存）
 
+    /// 幅が足りないときは、左右のボタンのキーを省く。残すと「上書き保存」の文字が切れる
     private var topBar: some View {
-        HStack(spacing: 12) {
-            Button("キャンセル") { viewModel.cancelEditing() }
-                .help("編集を破棄して閉じます（esc）")
+        ViewThatFits(in: .horizontal) {
+            topBar(showsButtonKeys: true)
+            topBar(showsButtonKeys: false)
+        }
+    }
+
+    private func topBar(showsButtonKeys: Bool) -> some View {
+        // 左右のボタンは、キーを除いた道具の枠と縦の中央をそろえる
+        HStack(alignment: .top, spacing: 12) {
+            // 道具を中央に保つため、左右は同じ幅を取る。左の幅も、広いほうの保存のボタンで決める
+            saveButtons(showsKeys: showsButtonKeys)
+                .hidden()
+                .overlay(alignment: .leading) { cancelButton(showsKey: showsButtonKeys) }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Metrics.toolStripFrameHeight)
 
             toolStrip
                 .fixedSize()
 
-            HStack(spacing: 8) {
-                Button(ImageSaveMode.addNew.label) {
-                    viewModel.commitImageEditing(mode: .addNew)
-                }
-                .help(ImageSaveMode.addNew.help)
-
-                Button(ImageSaveMode.overwrite.label) {
-                    viewModel.commitImageEditing(mode: .overwrite)
-                }
-                .buttonStyle(.borderedProminent)
-                .help(ImageSaveMode.overwrite.help)
-            }
-            .disabled(editor.editingImage == nil)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            saveButtons(showsKeys: showsButtonKeys)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(height: Metrics.toolStripFrameHeight)
         }
     }
 
-    /// 道具の並び。左端に「選択」、右端に「元に戻す」を置き、間は用途のまとまりごとに区切る
+    private func cancelButton(showsKey: Bool) -> some View {
+        Button { viewModel.cancelEditing() } label: {
+            buttonLabel("キャンセル", key: showsKey ? Self.cancelKey : nil, isKeyActive: isCancelKeyActive)
+        }
+        .fixedSize()
+        .help("編集を破棄して閉じます（\(Self.cancelKey)）")
+        .accessibilityLabel("キャンセル")
+    }
+
+    private func saveButtons(showsKeys: Bool) -> some View {
+        HStack(spacing: 8) {
+            saveButton(.addNew, showsKey: showsKeys)
+            saveButton(.overwrite, showsKey: showsKeys)
+                .buttonStyle(.borderedProminent)
+        }
+        .fixedSize()
+        .disabled(editor.editingImage == nil)
+    }
+
+    private func saveButton(_ mode: ImageSaveMode, showsKey: Bool) -> some View {
+        Button { viewModel.commitImageEditing(mode: mode) } label: {
+            // 保存のキーは、文字を打っている間も効く（文字を確定してから保存する）
+            buttonLabel(mode.label, key: showsKey ? mode.shortcutKey : nil, isKeyActive: !editor.isEditingNumber)
+        }
+        .help(mode.help)
+        .accessibilityLabel(mode.label)
+    }
+
+    private func buttonLabel(_ title: String, key: String?, isKeyActive: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+            if let key {
+                // 文字や数値を打っている間など、押してもこのボタンの動作にならない間は薄くする
+                ImageButtonKey(key: key, isDimmed: !isKeyActive)
+            }
+        }
+    }
+
+    /// esc で編集画面が閉じるか。閉じない間は、入力・リサイズ欄・注釈の選択のどれか 1 つだけをやめる
+    /// （`ImageEditingKeyHandler.handleEscape()` と合わせる）
+    private var isCancelKeyActive: Bool {
+        !editor.isTypingImageText && !editor.isEditingNumber
+            && !editor.isResizePanelOpen && editor.selectedAnnotation == nil
+    }
+
+    /// 道具の並び。左端に「選択」、右端に「元に戻す」を置き、間は用途のまとまりごとに区切る。
+    /// 枠はアイコンだけを囲む。キーまで囲むと枠が太くなり、道具よりも枠とキーが目立つ
     private var toolStrip: some View {
-        HStack(spacing: 2) {
+        HStack(alignment: .top, spacing: 2) {
             ImageSelectButton(isSelected: editor.isSelectMode) { editor.enterSelectMode() }
             ForEach(ImageToolGroup.allCases, id: \.self) { group in
                 stripDivider
@@ -243,8 +302,12 @@ struct ImageEditorOverlay: View {
                 editor.undoImageEdit()
             }
         }
-        .padding(Metrics.toolStripPadding)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .padding([.horizontal, .top], Metrics.toolStripPadding)
+        .background(alignment: .top) {
+            Capsule()
+                .fill(Color.primary.opacity(0.06))
+                .frame(height: Metrics.toolStripFrameHeight)
+        }
     }
 
     private var stripDivider: some View {
@@ -252,6 +315,7 @@ struct ImageEditorOverlay: View {
             .fill(Color.primary.opacity(0.15))
             .frame(width: 1, height: 18)
             .padding(.horizontal, 5)
+            .frame(height: CircleIconButtonStyle.diameter)
     }
 
     // MARK: - キャンバス

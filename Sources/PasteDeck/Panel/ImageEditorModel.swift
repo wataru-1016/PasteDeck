@@ -32,6 +32,8 @@ final class ImageEditorModel: ObservableObject {
     @Published var isEditingImageTextSize = false
     @Published var isEditingImageWidth = false
     @Published var isEditingStampStart = false
+    /// 数値の欄のどれかに打っているか
+    var isEditingNumber: Bool { isEditingImageTextSize || isEditingImageWidth || isEditingStampStart }
     /// 数値の欄に打っている途中の値を確定する処理。打っていなければ nil。画面には出さない
     var pendingNumberCommit: (() -> Void)?
     @Published var imageResizeTarget: ImageResizeTarget = .original {

@@ -6,7 +6,7 @@ import SwiftUI
 
 // MARK: - 道具のボタン
 
-/// 上段に並べる、アイコンだけの丸いボタン。選択中の道具だけをアクセントカラーで塗る
+/// 上段に並べる、丸いアイコンの下にキーを添えたボタン。選択中の道具だけをアクセントカラーで塗る
 struct ImageToolButton: View {
     let tool: ImageTool
     let isSelected: Bool
@@ -16,7 +16,7 @@ struct ImageToolButton: View {
         Button(action: action) {
             Image(systemName: tool.symbolName)
         }
-        .buttonStyle(CircleIconButtonStyle(isSelected: isSelected))
+        .buttonStyle(CircleIconButtonStyle(key: tool.shortcutKey, isSelected: isSelected))
         .help(tool.helpText)
         .accessibilityLabel(tool.label)
         .accessibilityHint(tool.hint)
@@ -29,6 +29,7 @@ struct ImageSelectButton: View {
     static let label = "選択"
     static let symbolName = "cursorarrow"
     static let hint = "置いた注釈を押して選ぶと、動かす・直す・消すことができます"
+    private static let shortcutKey = "V"
 
     let isSelected: Bool
     let action: () -> Void
@@ -37,8 +38,8 @@ struct ImageSelectButton: View {
         Button(action: action) {
             Image(systemName: Self.symbolName)
         }
-        .buttonStyle(CircleIconButtonStyle(isSelected: isSelected))
-        .help("\(Self.label)（V）\n\(Self.hint)")
+        .buttonStyle(CircleIconButtonStyle(key: Self.shortcutKey, isSelected: isSelected))
+        .help("\(Self.label)（\(Self.shortcutKey)）\n\(Self.hint)")
         .accessibilityLabel(Self.label)
         .accessibilityHint(Self.hint)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -47,6 +48,8 @@ struct ImageSelectButton: View {
 
 /// 道具の列の右端に置く「元に戻す」
 struct ImageUndoButton: View {
+    private static let shortcutKey = "⌘Z"
+
     let isEnabled: Bool
     let action: () -> Void
 
@@ -54,39 +57,74 @@ struct ImageUndoButton: View {
         Button(action: action) {
             Image(systemName: "arrow.uturn.backward")
         }
-        .buttonStyle(CircleIconButtonStyle(isSelected: false))
+        .buttonStyle(CircleIconButtonStyle(key: Self.shortcutKey, isSelected: false))
         .disabled(!isEnabled)
-        .help("元に戻す（⌘Z）")
+        .help("元に戻す（\(Self.shortcutKey)）")
         .accessibilityLabel("元に戻す")
     }
 }
 
-/// 丸いアイコンボタン。ポインタを合わせると薄く、押している間は濃く地を敷く
+/// 画像編集のボタンに添えるキー。押す前にキーが分かるよう、名前やアイコンより薄い文字で出す。
+///
+/// `KeycapView` の等幅の字体は使わない。`⇧⌘↩` のように記号が続くと、詰まって読み取れない。
+/// 色は決めず、ボタンの文字の色を薄めて使う。青いボタンの上でも、無効で灰色になったときも読める
+struct ImageButtonKey: View {
+    private static let fontSize: CGFloat = 11
+    private static let opacity: Double = 0.7
+    private static let dimmedOpacity: Double = 0.3
+
+    let key: String
+    let isDimmed: Bool
+
+    var body: some View {
+        Text(key)
+            .font(.system(size: Self.fontSize, weight: .medium))
+            .fixedSize()
+            .opacity(isDimmed ? Self.dimmedOpacity : Self.opacity)
+            // 読み上げでは、名前だけを伝える。キーはツールチップの文でも伝わる
+            .accessibilityHidden(true)
+    }
+}
+
+/// 丸いアイコンの下にキーを添えたボタン。ポインタを合わせると薄く、押している間は濃く地を敷く
 struct CircleIconButtonStyle: ButtonStyle {
     static let diameter: CGFloat = 30
+    /// アイコンとキーの間隔。道具の列の枠はアイコンだけを囲むので、枠の下へ出る分だけ離す
+    fileprivate static let keySpacing: CGFloat = 5
+    fileprivate static let keyHeight: CGFloat = 12
+    /// ボタン全体の高さ。画像を置ける範囲の計算（`ImageEditorOverlay.chrome`）にも使う
+    static let height = diameter + keySpacing + keyHeight
+
+    let key: String
     let isSelected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        CircleIconButtonBody(configuration: configuration, isSelected: isSelected)
+        CircleIconButtonBody(configuration: configuration, key: key, isSelected: isSelected)
     }
 }
 
 private struct CircleIconButtonBody: View {
     let configuration: ButtonStyleConfiguration
+    let key: String
     let isSelected: Bool
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     var body: some View {
-        configuration.label
-            .font(.system(size: 14, weight: .medium))
-            .frame(width: CircleIconButtonStyle.diameter, height: CircleIconButtonStyle.diameter)
-            .background(Circle().fill(fill))
-            .foregroundStyle(foreground)
-            .contentShape(Circle())
-            .onHover { isHovered = $0 }
-            .animation(.easeOut(duration: 0.12), value: isSelected)
+        VStack(spacing: CircleIconButtonStyle.keySpacing) {
+            configuration.label
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: CircleIconButtonStyle.diameter, height: CircleIconButtonStyle.diameter)
+                .background(Circle().fill(fill))
+                .foregroundStyle(foreground)
+            // いくつも並ぶので、押せるときも薄いままにして、アイコンより目立たせない
+            ImageButtonKey(key: key, isDimmed: true)
+                .frame(width: CircleIconButtonStyle.diameter, height: CircleIconButtonStyle.keyHeight)
+        }
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isSelected)
     }
 
     private var fill: Color {
