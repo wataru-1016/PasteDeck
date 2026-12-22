@@ -133,8 +133,10 @@ struct ImageEditCanvas: View {
             .overlay(alignment: hintAbove ? .topLeading : .bottomLeading) {
                 hint
                     .fixedSize()
-                    .alignmentGuide(.top) { $0[.bottom] + Self.keyHintGap }
-                    .alignmentGuide(.bottom) { $0[.top] - Self.keyHintGap }
+                    // 基準は案内の高さから直接求める。`$0[.top]` や `$0[.bottom]` で読むと、
+                    // 先に書き換えた側の値が返り、ずらした分が打ち消されて案内が欄に被る
+                    .alignmentGuide(.top) { $0.height + Self.keyHintGap }
+                    .alignmentGuide(.bottom) { _ in -Self.keyHintGap }
                     .allowsHitTesting(false)
             }
             .offset(x: point.x, y: point.y)
