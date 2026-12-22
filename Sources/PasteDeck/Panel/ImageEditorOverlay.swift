@@ -122,7 +122,10 @@ struct ImageEditorOverlay: View {
     private enum Metrics {
         static let cardCornerRadius: CGFloat = 16
         static let cardPadding: CGFloat = 14
+        /// カードの外側に空ける余白
+        static let cardMargin: CGFloat = 20
         static let sectionSpacing: CGFloat = 12
+        static let toolStripPadding: CGFloat = 3
         /// 広い画面では横にも大きく使う。上限を設けているのは、際限なく広げると
         /// 縦長の画像で左右がただの余白になり、道具の並びだけが遠くなるため
         static let maxCardWidth: CGFloat = 1440
@@ -135,6 +138,24 @@ struct ImageEditorOverlay: View {
         static let toolNameWidth: CGFloat = 112
         /// リサイズ欄と寸法のボタンの間隔
         static let resizePanelGap: CGFloat = 8
+    }
+
+    /// 下段の設定と出力が 1 行に並ぶ、いちばん狭い窓の幅。
+    /// 実測で要る幅は 1000pt（出力の寸法が「5000 × 5000 px」のとき）で、桁が増える分の余裕を足してある
+    static let minSingleRowWidth: CGFloat = 1020
+
+    /// この幅の窓で、画像を置けない部分（上段・下段・余白）が占める幅と高さの合計。
+    /// 窓を画像に合わせる計算（`PanelLayout.imageEditingSize`）に使う
+    static func chrome(windowWidth: CGFloat) -> CGSize {
+        let margins = (Metrics.cardMargin + Metrics.cardPadding + ImageEditCanvas.margin) * 2
+        let topBar = CircleIconButtonStyle.diameter + Metrics.toolStripPadding * 2
+        let bottomBar = windowWidth >= minSingleRowWidth
+            ? Metrics.settingsRowHeight
+            : Metrics.settingsRowHeight * 2 + Metrics.settingsRowSpacing
+        return CGSize(
+            width: margins,
+            height: margins + topBar + bottomBar + Metrics.sectionSpacing * 2
+        )
     }
 
     /// 保存と中止だけに使う。表示する状態は `editor` から読む
@@ -166,7 +187,7 @@ struct ImageEditorOverlay: View {
         .padding(Metrics.cardPadding)
         .frame(maxWidth: Metrics.maxCardWidth)
         .modifier(ImageEditorCardBackground(cornerRadius: Metrics.cardCornerRadius))
-        .padding(20)
+        .padding(Metrics.cardMargin)
     }
 
     // MARK: - 上段（キャンセル・道具・保存）
@@ -222,7 +243,7 @@ struct ImageEditorOverlay: View {
                 editor.undoImageEdit()
             }
         }
-        .padding(3)
+        .padding(Metrics.toolStripPadding)
         .background(Capsule().fill(Color.primary.opacity(0.06)))
     }
 

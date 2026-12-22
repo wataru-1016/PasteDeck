@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// パネルの高さモード
@@ -7,7 +8,9 @@ public enum PanelHeightMode: Equatable, Sendable {
     /// ⌘E のテキスト編集中。下端バーと通常のコマンドパレットでは大きさを変えないが、
     /// コンパクトパレットは小さすぎて編集欄が収まらないため、この間だけ広げる
     case textEditing
-    case imageEditing
+    /// ⌘E の画像編集中。画像のピクセル数に合わせて大きさを変える。
+    /// 読み込みが終わるまでと、読み込めなかったときは nil
+    case imageEditing(imageSize: CGSize?)
 }
 
 /// クイックプレビューと空状態表示の判定ロジック（純粋関数のみ・テスト対象）

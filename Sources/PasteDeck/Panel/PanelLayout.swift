@@ -1,4 +1,5 @@
 import AppKit
+import PasteCore
 
 /// 表示スタイルごとの窓の置き場所と、選択を動かすキーの割り当て。
 /// どれも画面の情報を受け取って結果を返すだけの計算にしてある
@@ -11,14 +12,23 @@ enum PanelLayout {
     static let paletteTopInsetRatio: CGFloat = 0.14
     /// 画面の端との間に必ず空ける余白。影が隣の画面へ写り込まないようにする
     static let screenMargin: CGFloat = 16
-    /// 画像編集中のパレットの幅の上限。編集画面のカード（`ImageEditorOverlay` の
+    /// 画像編集中の窓の大きさの下限。小さな画像でも、道具と設定が 1 行ずつ並び、
+    /// 選びやすい広さのキャンバスが残るようにする。
+    /// 高さはコマンドパレットに揃え、⌘E を押したときに窓が縮まないようにする
+    static let minImageEditingSize = CGSize(
+        width: ImageEditorOverlay.minSingleRowWidth,
+        height: paletteSize.height
+    )
+    /// 画像編集中の窓の幅の上限。編集画面のカード（`ImageEditorOverlay` の
     /// 最大 1440pt）と、その周りの余白 20pt ずつが収まる幅にする。
-    /// これより狭い画面では、下端バーの画像編集と同じく画面の幅いっぱいまで使う
+    /// これより狭い画面では、画面の幅いっぱいまで使う
     /// （上段の道具と下段の設定・出力がそれぞれ 1 行に並ぶため、幅を割合で削ると窮屈になる）
-    static let maxPaletteEditingWidth: CGFloat = 1480
-    /// 画像編集中のパレットの高さ。画面に対する割合で広げ、低い画面でも下限までは確保しようとする
-    static let paletteEditingHeightRatio: CGFloat = 0.88
-    static let minPaletteEditingHeight: CGFloat = 720
+    static let maxImageEditingWidth: CGFloat = 1480
+    /// 画像編集中の窓の高さの上限。画面の高さに対する割合で決める。固定だと、広いディスプレイほど
+    /// 大きな画像が画面の割に小さいままになる。低い画面では、割合に依らず `lowScreenImageEditingHeight`
+    /// まで使う（画面の高さ自体が足りなければ、画面に収まるほうを採る）
+    static let imageEditingHeightRatio: CGFloat = 0.88
+    static let lowScreenImageEditingHeight: CGFloat = 720
 
     /// パレットの縦リストの行間と、リストの周りの余白
     static let paletteRowSpacing: CGFloat = 2
@@ -130,10 +140,46 @@ enum PanelLayout {
     /// カーソル位置に開いたコンパクトパレットを、拡大プレビューとテキスト編集の間だけ広げる枠。
     /// 上端と左右の中心をコンパクトの枠にそろえ、画面からはみ出す分だけ内側へずらす
     static func paletteExpandedFrame(around compactFrame: NSRect, in visibleFrame: NSRect) -> NSRect {
-        let size = fittedSize(paletteSize, in: visibleFrame)
+        expandedFrame(size: fittedSize(paletteSize, in: visibleFrame), around: compactFrame, in: visibleFrame)
+    }
+
+    /// 画像編集中のパレットの枠。拡大プレビューと同じく、開いたときの枠から上端と左右の中心を保って広げる。
+    /// 画面の中央へ動かすと、小さな画像では窓の大きさがほとんど変わらないまま位置だけが飛んで見える
+    static func paletteEditingFrame(
+        forImageSize imageSize: CGSize?,
+        around baseFrame: NSRect,
+        in visibleFrame: NSRect
+    ) -> NSRect {
+        let size = imageEditingSize(forImageSize: imageSize, in: visibleFrame, margin: screenMargin)
+        return expandedFrame(size: size, around: baseFrame, in: visibleFrame)
+    }
+
+    /// 画像編集中の窓の大きさ。大きな画像は上限の中で縮めて見せ、小さな画像では下限まで縮める。
+    /// 開いたときの画像の大きさだけで決め、編集中のトリミングやリサイズでは変えない
+    static func imageEditingSize(
+        forImageSize imageSize: CGSize?,
+        in visibleFrame: NSRect,
+        margin: CGFloat
+    ) -> CGSize {
+        let available = visibleFrame.insetBy(dx: margin, dy: margin)
+        let preferredHeight = max(visibleFrame.height * imageEditingHeightRatio, lowScreenImageEditingHeight)
+        let maximum = CGSize(
+            width: min(maxImageEditingWidth, available.width).rounded(.down),
+            height: min(preferredHeight, available.height).rounded(.down)
+        )
+        return ImageEditWindowRules.windowSize(
+            forImageSize: imageSize,
+            chrome: ImageEditorOverlay.chrome(windowWidth: maximum.width),
+            minimum: minImageEditingSize,
+            maximum: maximum
+        )
+    }
+
+    /// `baseFrame` の上端と左右の中心を保って広げた枠。画面からはみ出す分だけ内側へずらす
+    private static func expandedFrame(size: CGSize, around baseFrame: NSRect, in visibleFrame: NSRect) -> NSRect {
         let proposed = NSRect(
-            x: compactFrame.midX - size.width / 2,
-            y: compactFrame.maxY - size.height,
+            x: baseFrame.midX - size.width / 2,
+            y: baseFrame.maxY - size.height,
             width: size.width,
             height: size.height
         )
@@ -149,22 +195,6 @@ enum PanelLayout {
         // 先に整数へそろえておく。`clamped` の丸めで高さだけが切り捨てられると、
         // 上端が通常の枠より 1pt 下がることがある
         return CGSize(width: fitted.width.rounded(.down), height: fitted.height.rounded(.down))
-    }
-
-    /// 画像編集中のパレットの枠。広げた分が画面からはみ出さないよう、画面の中央に置く
-    static func paletteEditingFrame(in visibleFrame: NSRect) -> NSRect {
-        let preferred = CGSize(
-            width: maxPaletteEditingWidth,
-            height: max(visibleFrame.height * paletteEditingHeightRatio, minPaletteEditingHeight)
-        )
-        let size = fittedSize(preferred, in: visibleFrame)
-        let proposed = NSRect(
-            x: visibleFrame.midX - size.width / 2,
-            y: visibleFrame.midY - size.height / 2,
-            width: size.width,
-            height: size.height
-        )
-        return clamped(proposed, in: visibleFrame)
     }
 
     /// 選択を前後へ動かすキーなら移動量を返す。スタイルごとに並びの向きが違うため、

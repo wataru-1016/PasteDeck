@@ -43,6 +43,8 @@ final class ImageEditorModel: ObservableObject {
     @Published private(set) var isResizePanelOpen = false
     @Published var imageExportFeedback: String?
     var onCopyExportedImage: ((URL) -> Bool)?
+    /// 画像の読み込みが終わったときの処理。PanelViewModel が設定する
+    var onImageLoaded: (() -> Void)?
     var imageExportFormats: [ImageExportFormat] {
         let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
         return ImageExportFormat.allCases.filter { $0 != .avif || types.contains($0.typeIdentifier) }
@@ -175,6 +177,7 @@ final class ImageEditorModel: ObservableObject {
                 }
                 self.editingImage = source
                 self.imageTextSize = ImageEditRules.defaultFontSize(forImageSize: source.size)
+                self.onImageLoaded?()
             }
         }
         return true
