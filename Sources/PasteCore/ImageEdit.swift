@@ -45,6 +45,46 @@ public enum ImageTool: String, Equatable, CaseIterable, Sendable {
         guard self == .highlighter else { return selected }
         return StrokeColor(red: selected.red, green: selected.green, blue: selected.blue, alpha: 0.4)
     }
+
+    /// ツールバーで区切る用途のまとまり
+    public var group: ImageToolGroup {
+        switch self {
+        case .redaction, .mosaic: return .conceal
+        case .pen, .highlighter: return .draw
+        case .arrow, .rectangle, .ellipse, .text, .stamp: return .shape
+        case .crop: return .crop
+        }
+    }
+
+    /// 画像の上で押したときだけ操作を始めるか。
+    ///
+    /// 押した 1 点がそのまま形になる道具（番号・文字・ペンの点）は、画像の外を押したときに
+    /// 端へ寄せて置くと、狙っていない場所に残る。範囲で決まる道具は、外から引き始めると
+    /// 画像の端にぴったり揃えられるので、従来どおり端へ寄せて受け付ける
+    public var startsOnImageOnly: Bool {
+        switch self {
+        case .pen, .highlighter, .text, .stamp: return true
+        case .redaction, .mosaic, .arrow, .rectangle, .ellipse, .crop: return false
+        }
+    }
+}
+
+/// 道具の用途のまとまり。宣言した順がツールバーで区切る順になる。
+/// 各まとまりの道具は `ImageTool` の宣言順のまま並べ、数字キーとの対応を崩さない
+public enum ImageToolGroup: String, Equatable, CaseIterable, Sendable {
+    /// 黒塗り・モザイク
+    case conceal
+    /// ペン・ハイライター
+    case draw
+    /// 矢印・四角・丸・テキスト・番号
+    case shape
+    /// トリミング
+    case crop
+
+    /// このまとまりに入る道具（`ImageTool` の宣言順）
+    public var tools: [ImageTool] {
+        ImageTool.allCases.filter { $0.group == self }
+    }
 }
 
 /// 描画色。PasteCore は AppKit に依存しないため RGBA の値で持つ

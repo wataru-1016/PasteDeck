@@ -14,7 +14,7 @@ enum PanelLayout {
     /// 画像編集中のパレットの幅の上限。編集画面のカード（`ImageEditorOverlay` の
     /// 最大 1440pt）と、その周りの余白 20pt ずつが収まる幅にする。
     /// これより狭い画面では、下端バーの画像編集と同じく画面の幅いっぱいまで使う
-    /// （道具・色・リサイズ欄が 1 行に並ぶため、幅を割合で削ると窮屈になる）
+    /// （上段の道具と下段の設定・出力がそれぞれ 1 行に並ぶため、幅を割合で削ると窮屈になる）
     static let maxPaletteEditingWidth: CGFloat = 1480
     /// 画像編集中のパレットの高さ。画面に対する割合で広げ、低い画面でも下限までは確保しようとする
     static let paletteEditingHeightRatio: CGFloat = 0.88
