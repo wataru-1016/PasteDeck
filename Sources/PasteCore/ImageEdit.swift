@@ -39,6 +39,17 @@ public enum ImageTool: String, Equatable, CaseIterable, Sendable {
         }
     }
 
+    /// 置いた後に選んで直せる道具か。
+    ///
+    /// 隠す道具（黒塗り・モザイク）は対象にしない。動かしたことに気づかないまま保存すると、
+    /// 隠したはずの中身が出てしまう。取り消し（⌘Z）だけで直す
+    public var isSelectable: Bool {
+        switch self {
+        case .pen, .highlighter, .arrow, .rectangle, .ellipse, .text, .stamp: return true
+        case .redaction, .mosaic, .crop: return false
+        }
+    }
+
     /// 実際に使う色。選べない道具は不透明な黒で固定する
     public func color(selected: StrokeColor) -> StrokeColor {
         guard usesStyle else { return .black }
@@ -152,6 +163,9 @@ public enum StrokeWeight: String, Equatable, CaseIterable, Sendable {
 /// 1 回の操作で確定した描き込み。
 /// 座標は元画像のピクセル（左上原点）で、線幅も画像ピクセル単位
 public struct ImageStroke: Equatable, Sendable {
+    /// ハイライターの、線の太さに対する倍率。蛍光ペンらしく幅を持たせる
+    private static let highlighterWidthRatio: CGFloat = 3.5
+
     public let tool: ImageTool
     public let points: [CGPoint]
     /// 線の太さ（画像ピクセル）
@@ -187,6 +201,34 @@ public struct ImageStroke: Equatable, Sendable {
         self.fontSize = fontSize ?? ImageEditRules.fontSize(forLineWidth: lineWidth)
         self.stampNumber = stampNumber
         self.stampDiameter = stampDiameter
+    }
+
+    /// 一部だけを変えた写しを返す。渡さなかった値はそのまま引き継ぐ。
+    /// `init` は省いた文字の大きさを線の太さから決め直すので、写しは必ずここを通して作る
+    public func with(
+        points: [CGPoint]? = nil,
+        lineWidth: CGFloat? = nil,
+        color: StrokeColor? = nil,
+        text: String? = nil,
+        fontSize: CGFloat? = nil,
+        stampNumber: Int? = nil,
+        stampDiameter: CGFloat? = nil
+    ) -> ImageStroke {
+        ImageStroke(
+            tool: tool,
+            points: points ?? self.points,
+            lineWidth: lineWidth ?? self.lineWidth,
+            color: color ?? self.color,
+            text: text ?? self.text,
+            fontSize: fontSize ?? self.fontSize,
+            stampNumber: stampNumber ?? self.stampNumber,
+            stampDiameter: stampDiameter ?? self.stampDiameter
+        )
+    }
+
+    /// 実際に引く線の幅（画像ピクセル）。画面・保存・当たり判定で同じ値を使う
+    public var drawnLineWidth: CGFloat {
+        tool == .highlighter ? lineWidth * Self.highlighterWidthRatio : lineWidth
     }
 
     /// 始点と終点。矢印と、四角・丸・黒塗りなど範囲で決まる形はこの 2 点だけで決まる
@@ -243,10 +285,13 @@ public struct ImageEditContent: Equatable, Sendable {
     public let annotations: [ImageAnnotation]
     /// 切り抜く範囲（元画像のピクセル）。nil なら切り抜いていない
     public let crop: CGRect?
+    /// 最初の番号。番号の注釈は、置いた順にここから 1 ずつ増える
+    public let stampStart: Int
 
-    public init(annotations: [ImageAnnotation] = [], crop: CGRect? = nil) {
+    public init(annotations: [ImageAnnotation] = [], crop: CGRect? = nil, stampStart: Int = 1) {
         self.annotations = annotations
         self.crop = crop
+        self.stampStart = stampStart
     }
 
     /// 描き込みを、描く順に並べたもの
@@ -258,11 +303,15 @@ public struct ImageEditContent: Equatable, Sendable {
         switch edit {
         case .stroke(let stroke):
             guard ImageEditRules.isDrawable(stroke) else { return nil }
-            return ImageEditContent(annotations: annotations + [ImageAnnotation(stroke: stroke)], crop: crop)
+            return replacingAnnotations(annotations + [ImageAnnotation(stroke: stroke)])
         case .crop(let rect):
             let current = ImageEditRules.cropRect(in: self, imageSize: imageSize)
             guard ImageEditRules.isValidCrop(rect, in: current) else { return nil }
-            return ImageEditContent(annotations: annotations, crop: rect.intersection(current))
+            return ImageEditContent(
+                annotations: annotations,
+                crop: rect.intersection(current),
+                stampStart: stampStart
+            )
         }
     }
 }

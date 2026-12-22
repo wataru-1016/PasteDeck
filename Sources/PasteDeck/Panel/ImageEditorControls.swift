@@ -24,6 +24,27 @@ struct ImageToolButton: View {
     }
 }
 
+/// 道具の列の左端に置く「選択」。置いた注釈を選んで直すモードに入る
+struct ImageSelectButton: View {
+    static let label = "選択"
+    static let symbolName = "cursorarrow"
+    static let hint = "置いた注釈を押して選ぶと、動かす・直す・消すことができます"
+
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: Self.symbolName)
+        }
+        .buttonStyle(CircleIconButtonStyle(isSelected: isSelected))
+        .help("\(Self.label)（V）\n\(Self.hint)")
+        .accessibilityLabel(Self.label)
+        .accessibilityHint(Self.hint)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 /// 道具の列の右端に置く「元に戻す」
 struct ImageUndoButton: View {
     let isEnabled: Bool
@@ -158,6 +179,8 @@ struct ImageNumberField: View {
     let value: Binding<Int>
     let width: CGFloat
     @Binding var isEditing: Bool
+    /// 打っている途中の値を確定する処理の預け先（`ImageEditorModel.commitPendingNumber()`）
+    @Binding var pendingCommit: (() -> Void)?
 
     @FocusState private var focused: Bool
     /// 打っている途中の文字列。値へ書き込むのは確定したときだけ。
@@ -189,6 +212,11 @@ struct ImageNumberField: View {
             .onChange(of: isEditing) { _, editing in
                 if !editing { focused = false }
             }
+            // 欄の確定は、フォーカスが外れたあとの画面の更新まで待たされる。
+            // 保存のボタンを押したときのように待てない場面のために、確定の処理を先に預けておく
+            .onChange(of: text) { _, typed in
+                if focused { pendingCommit = { Self.write(typed, to: value) } }
+            }
             // スライダーや ▲▼ で値が変わったら表示を追従させる。打っている途中は上書きしない
             .onChange(of: value.wrappedValue) { _, newValue in
                 if !focused { text = Self.format(newValue) }
@@ -196,13 +224,17 @@ struct ImageNumberField: View {
             .onDisappear { commit() }
     }
 
-    /// 打った文字列を値として確定し、表示を確定後の値（範囲へ丸めたもの）に揃える。
-    /// 読めない文字列や値が変わらないときは書き込まない（割合での指定を幅の指定に変えない）
+    /// 打った文字列を値として確定し、表示を確定後の値（範囲へ丸めたもの）に揃える
     private func commit() {
-        if let typed = ImageEditRules.typedPixels(text), typed != value.wrappedValue {
-            value.wrappedValue = typed
-        }
+        pendingCommit = nil
+        Self.write(text, to: value)
         text = Self.format(value.wrappedValue)
+    }
+
+    /// 読めない文字列や値が変わらないときは書き込まない（割合での指定を幅の指定に変えない）
+    private static func write(_ text: String, to value: Binding<Int>) {
+        guard let typed = ImageEditRules.typedPixels(text), typed != value.wrappedValue else { return }
+        value.wrappedValue = typed
     }
 
     /// 桁区切りは付けない。区切りの記号は地域の設定で変わり（1,920 / 1.920）、
@@ -212,42 +244,38 @@ struct ImageNumberField: View {
     }
 }
 
-/// 文字の大きさをピクセルで指定する欄
-struct ImageTextSizeField: View {
-    /// ▲▼ 一回分の刻み。1px 刻みでは大きな画像で見た目が変わらず、押した手応えがない
-    private static let step = 2
-
-    let size: CGFloat
+/// 名前と ▲▼ が付いた数値の欄（文字サイズ・開始番号）
+struct ImageSteppedField: View {
+    let title: String
+    var unit: String?
+    /// 読み上げでの欄の名前。単位は記号ではなく言葉で伝える
+    let accessibilityName: String
+    let value: Binding<Int>
     let range: ClosedRange<Int>
-    let onChange: (CGFloat) -> Void
+    let step: Int
     @Binding var isEditing: Bool
-
-    /// 保持は CGFloat だが、指定はピクセル単位なので整数で受け渡す
-    private var pixels: Binding<Int> {
-        Binding(
-            get: { Int(size.rounded()) },
-            set: { onChange(CGFloat($0)) }
-        )
-    }
+    @Binding var pendingCommit: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("文字サイズ")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            ImageNumberField(value: pixels, width: 34, isEditing: $isEditing)
-                .accessibilityLabel("文字サイズ（ピクセル）")
-            Text("px")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            Stepper("", value: pixels, in: range, step: Self.step)
+            caption(title)
+            ImageNumberField(value: value, width: 34, isEditing: $isEditing, pendingCommit: $pendingCommit)
+                .accessibilityLabel(accessibilityName)
+            if let unit { caption(unit) }
+            Stepper("", value: value, in: range, step: step)
                 .labelsHidden()
                 .controlSize(.small)
-                .accessibilityLabel("文字サイズを増減")
+                .accessibilityLabel("\(title)を増減")
             if isEditing {
                 InlineKeyHint(items: [KeyHintItem(key: "↩", label: "確定")])
             }
         }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -351,7 +379,12 @@ struct ImageResizePanel: View {
                 Text("幅")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                ImageNumberField(value: outputWidth, width: 56, isEditing: $editor.isEditingImageWidth)
+                ImageNumberField(
+                    value: outputWidth,
+                    width: 56,
+                    isEditing: $editor.isEditingImageWidth,
+                    pendingCommit: $editor.pendingNumberCommit
+                )
                     .accessibilityLabel("幅（ピクセル）")
                 Text("px")
                     .font(.system(size: 12))

@@ -18,17 +18,21 @@ struct ImageEditCanvas: View {
     /// キー案内の高さの見積もり。下端に近いときに、案内を欄の上へ回す判定に使う
     private static let keyHintHeight: CGFloat = 22
 
+    /// 画像の端にある注釈のつまみは、半分が画像の外に出る。それを描いてつかめるようにするための、
+    /// まわりの余白。置く側がこの分を空けておく
+    static let margin: CGFloat = 8
+
     let source: ImageEditSource
     let content: ImageEditContent
     let draft: ImageEdit?
+    /// 選択枠とつまみを出す注釈。画面にだけ描き、保存する画像には渡さない
+    let selection: ImageAnnotation?
     let textEntry: ImageTextEntry?
     @Binding var text: String
     let textColor: StrokeColor
     /// 書き込む文字の大きさ（画像ピクセル）。入力欄も確定後と同じ大きさで出す
     let textFontSize: CGFloat
-    /// いまの道具が、画像の上で押したときだけ操作を始めるか（`ImageTool.startsOnImageOnly`）
-    let startsOnImageOnly: Bool
-    let onDragChanged: (CGPoint) -> Void
+    let onDragChanged: (ImageCanvasDrag) -> Void
     let onDragEnded: () -> Void
 
     var body: some View {
@@ -40,7 +44,8 @@ struct ImageEditCanvas: View {
                 Canvas { context, _ in
                     draw(in: &context, fit: fit, cropRect: cropRect)
                 }
-                .contentShape(Rectangle())
+                .overlay { selectionLayer(fit: fit, cropRect: cropRect) }
+                .contentShape(Rectangle().inset(by: -Self.margin))
                 .gesture(dragGesture(fit: fit, cropRect: cropRect))
 
                 if let textEntry {
@@ -59,28 +64,37 @@ struct ImageEditCanvas: View {
         }
     }
 
+    /// 選択枠とつまみ。`Canvas` は自分の範囲の外を描かないので、余白まで広げた別の面に描く
+    @ViewBuilder
+    private func selectionLayer(fit: ImageEditRules.CanvasFit, cropRect: CGRect) -> some View {
+        if let selection {
+            Canvas { context, _ in
+                context.translateBy(x: Self.margin, y: Self.margin)
+                ImageSelectionOverlay(stroke: selection.stroke, fit: fit, cropRect: cropRect).draw(in: context)
+            }
+            .padding(-Self.margin)
+            .allowsHitTesting(false)
+        }
+    }
+
     /// minimumDistance を 0 にして、点を打つだけのペン操作も拾えるようにする。
-    ///
-    /// 画像の外の座標は端へ寄せて画像座標にする。範囲で決まる道具はそれで端に揃えられるが、
-    /// 番号や文字のように押した 1 点が形になる道具は、外を押しただけで端に残ってしまう。
-    /// そうした道具は、押し始めが画像の外なら操作ごと無視する
+    /// 描く・選ぶの振り分けと、画像の外を押したときの扱いは `ImageEditorModel` が決める
     private func dragGesture(fit: ImageEditRules.CanvasFit, cropRect: CGRect) -> some Gesture {
-        let ignores = { (value: DragGesture.Value) in
-            startsOnImageOnly && !fit.displayRect.contains(value.startLocation)
+        let toImage = { (point: CGPoint) in
+            ImageEditRules.unclampedImagePoint(fromCanvas: point, fit: fit, cropRect: cropRect)
         }
         return DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard !ignores(value) else { return }
-                onDragChanged(ImageEditRules.imagePoint(
-                    fromCanvas: value.location,
-                    fit: fit,
-                    cropRect: cropRect
+                onDragChanged(ImageCanvasDrag(
+                    canvasStart: value.startLocation,
+                    start: toImage(value.startLocation),
+                    location: toImage(value.location),
+                    startsOnImage: fit.displayRect.contains(value.startLocation),
+                    pixelsPerPoint: fit.scale,
+                    time: value.time
                 ))
             }
-            .onEnded { value in
-                guard !ignores(value) else { return }
-                onDragEnded()
-            }
+            .onEnded { _ in onDragEnded() }
     }
 
     // MARK: - 文字の入力欄
@@ -196,7 +210,7 @@ struct ImageEditCanvas: View {
         imageRect: CGRect
     ) {
         let color = stroke.color.swiftUIColor
-        let lineWidth = stroke.lineWidth / fit.scale
+        let lineWidth = stroke.drawnLineWidth / fit.scale
         let toCanvas = { (point: CGPoint) in
             ImageEditRules.canvasPoint(fromImage: point, fit: fit, cropRect: cropRect)
         }
@@ -212,8 +226,10 @@ struct ImageEditCanvas: View {
             guard let first = stroke.points.first else { return }
             guard stroke.points.count > 1 else {
                 let center = toCanvas(first)
-                let width = lineWidth * (stroke.tool == .highlighter ? 3.5 : 1)
-                let dot = CGRect(x: center.x - width / 2, y: center.y - width / 2, width: width, height: width)
+                let dot = CGRect(
+                    x: center.x - lineWidth / 2, y: center.y - lineWidth / 2,
+                    width: lineWidth, height: lineWidth
+                )
                 var layer = context
                 if stroke.tool == .highlighter { layer.blendMode = .multiply }
                 layer.fill(Path(ellipseIn: dot), with: .color(color))
@@ -224,7 +240,7 @@ struct ImageEditCanvas: View {
             if stroke.tool == .highlighter {
                 var layer = context
                 layer.blendMode = .multiply
-                layer.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth * 3.5, lineCap: .butt, lineJoin: .round))
+                layer.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round))
             } else {
                 context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
             }

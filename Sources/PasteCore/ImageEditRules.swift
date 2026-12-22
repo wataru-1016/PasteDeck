@@ -98,6 +98,14 @@ public enum ImageEditRules {
         return base * weight.multiplier
     }
 
+    /// 線幅から「細・中・太」を逆に求める。注釈は線幅しか持たないので、いちばん近い段を選ぶ
+    public static func weight(forLineWidth lineWidth: CGFloat, imageSize: CGSize) -> StrokeWeight {
+        let gap = { (weight: StrokeWeight) in
+            abs(self.lineWidth(forImageSize: imageSize, weight: weight) - lineWidth)
+        }
+        return StrokeWeight.allCases.min { gap($0) < gap($1) } ?? .regular
+    }
+
     /// 書き込む文字の大きさ（画像ピクセル）。線幅と同じ倍率で大小が変わる
     public static func fontSize(forLineWidth lineWidth: CGFloat) -> CGFloat {
         lineWidth * fontSizeRatio
@@ -220,7 +228,14 @@ public enum ImageEditRules {
 
     /// 切り抜き範囲外のスタンプも含めて数える。
     public static func nextStampNumber(in content: ImageEditContent) -> Int {
-        content.strokes.filter { $0.tool == .stamp }.count + 1
+        content.stampStart + content.strokes.filter { $0.tool == .stamp }.count
+    }
+
+    /// 開始番号に指定できる範囲。手順を 0 から数えることもあるので 0 も受け付ける
+    public static let stampStartRange = 0...999
+
+    public static func clampedStampStart(_ number: Int) -> Int {
+        min(max(number, stampStartRange.lowerBound), stampStartRange.upperBound)
     }
 
     public static func stampDiameter(lineWidth: CGFloat) -> CGFloat { max(20, lineWidth * 6) }
@@ -314,12 +329,21 @@ public enum ImageEditRules {
         fit: CanvasFit,
         cropRect: CGRect
     ) -> CGPoint {
-        let converted = CGPoint(
+        // 画像の外へドラッグしても、描き込みは見えている範囲に留める
+        clamp(unclampedImagePoint(fromCanvas: point, fit: fit, cropRect: cropRect), to: cropRect)
+    }
+
+    /// キャンバス座標 → 画像座標。範囲の外もそのまま返す。
+    /// 置いた注釈を動かす量と、範囲の外へはみ出したハンドルの位置を測るのに使う
+    public static func unclampedImagePoint(
+        fromCanvas point: CGPoint,
+        fit: CanvasFit,
+        cropRect: CGRect
+    ) -> CGPoint {
+        CGPoint(
             x: cropRect.minX + (point.x - fit.displayRect.minX) * fit.scale,
             y: cropRect.minY + (point.y - fit.displayRect.minY) * fit.scale
         )
-        // 画像の外へドラッグしても、描き込みは見えている範囲に留める
-        return clamp(converted, to: cropRect)
     }
 
     /// 画像座標 → キャンバス座標。記録済みの描き込みを画面へ戻すときに使う
@@ -369,7 +393,7 @@ public enum ImageEditRules {
 
     // MARK: - 内部処理
 
-    private static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+    static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
         let dx = a.x - b.x
         let dy = a.y - b.y
         return (dx * dx + dy * dy).squareRoot()

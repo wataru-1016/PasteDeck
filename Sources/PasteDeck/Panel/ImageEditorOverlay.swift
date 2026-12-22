@@ -50,7 +50,7 @@ extension ImageTool {
         }
     }
 
-    /// 道具を切り替える数字キー。`PanelController.tool(forKeyCode:)` と並びを合わせる
+    /// 道具を切り替える数字キー。`ImageEditingKeyHandler.tool(forKeyCode:)` と並びを合わせる
     var shortcutKey: String {
         guard let index = Self.allCases.firstIndex(of: self) else { return "" }
         return NumberKeyRules.toolKeyLabel(forIndex: index) ?? ""
@@ -116,8 +116,8 @@ extension StrokeWeight {
 ///
 /// macOS のマークアップに倣い、上段に「キャンセル・道具・保存」、下段に「選んだ道具の設定・出力」を
 /// 置き、間はすべて画像に使う。
-/// キー操作は `PanelController.handleImageEditingKey(_:modifiers:)` が担当する
-/// （⌘↩ で保存、⌘Z で取り消し、esc で中止、1〜9、0 で道具の切り替え）
+/// キー操作は `ImageEditingKeyHandler` が担当する
+/// （⌘↩ で保存、⌘Z で取り消し、esc で中止、1〜9、0 で道具の切り替え、V で選択モード）
 struct ImageEditorOverlay: View {
     private enum Metrics {
         static let cardCornerRadius: CGFloat = 16
@@ -129,10 +129,12 @@ struct ImageEditorOverlay: View {
         /// 下段 1 行の高さ。道具を切り替えても変えず、キャンバスを上下に動かさない
         static let settingsRowHeight: CGFloat = 28
         static let settingsRowSpacing: CGFloat = 8
-        /// 下段左（道具の設定）の幅の下限。最も幅を取るテキストの道具に合わせて確保し、
+        /// 下段左（道具の設定）の幅の下限。最も幅を取る番号の道具に合わせて確保し、
         /// 道具によって下段が 1 行と 2 行の間で切り替わらないようにする
-        static let settingsMinWidth: CGFloat = 520
+        static let settingsMinWidth: CGFloat = 620
         static let toolNameWidth: CGFloat = 112
+        /// 文字サイズの ▲▼ 一回分の刻み。1px 刻みでは大きな画像で見た目が変わらず、押した手応えがない
+        static let textSizeStep = 2
         /// リサイズ欄と寸法のボタンの間隔
         static let resizePanelGap: CGFloat = 8
     }
@@ -197,15 +199,20 @@ struct ImageEditorOverlay: View {
         }
     }
 
-    /// 道具の並び。用途のまとまりごとに区切り、右端に「元に戻す」を置く
+    /// 道具の並び。左端に「選択」、右端に「元に戻す」を置き、間は用途のまとまりごとに区切る
     private var toolStrip: some View {
         HStack(spacing: 2) {
+            ImageSelectButton(isSelected: editor.isSelectMode) { editor.enterSelectMode() }
             ForEach(ImageToolGroup.allCases, id: \.self) { group in
-                if group != ImageToolGroup.allCases.first { stripDivider }
+                stripDivider
                 HStack(spacing: 2) {
                     ForEach(group.tools, id: \.self) { tool in
-                        ImageToolButton(tool: tool, isSelected: editor.imageTool == tool) {
-                            editor.imageTool = tool
+                        ImageToolButton(
+                            tool: tool,
+                            // 選択モードでは、押しても描かないので、どの道具も選択中に見せない
+                            isSelected: !editor.isSelectMode && editor.imageTool == tool
+                        ) {
+                            editor.chooseTool(tool)
                         }
                     }
                 }
@@ -239,17 +246,17 @@ struct ImageEditorOverlay: View {
             if let source = editor.editingImage {
                 ImageEditCanvas(
                     source: source,
-                    content: editor.imageContent,
+                    content: editor.displayedContent,
                     draft: editor.imageDraft,
+                    selection: editor.framedAnnotation,
                     textEntry: editor.imageTextEntry,
                     text: $editor.imageText,
-                    textColor: editor.imageColor,
-                    textFontSize: editor.imageTextSize,
-                    startsOnImageOnly: editor.imageTool.startsOnImageOnly,
-                    onDragChanged: editor.updateImageDraft,
-                    onDragEnded: editor.commitImageDraft
+                    textColor: editor.entryColor,
+                    textFontSize: editor.entryFontSize,
+                    onDragChanged: editor.canvasDragChanged,
+                    onDragEnded: editor.canvasDragEnded
                 )
-                .padding(8)
+                .padding(ImageEditCanvas.margin)
             } else if let error = editor.imageEditError {
                 warning(error)
             } else {
@@ -316,41 +323,56 @@ struct ImageEditorOverlay: View {
     }
 
     private var toolSettings: some View {
-        let tool = editor.imageTool
-        return HStack(spacing: 12) {
-            // 黒塗りと四角のようにアイコンが似た道具を取り違えないよう、名前は必ず出す
-            Label(tool.label, systemImage: tool.symbolName)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .frame(width: Metrics.toolNameWidth, alignment: .leading)
+        HStack(spacing: 12) {
+            if let settings = editor.styleSettings {
+                // 黒塗りと四角のようにアイコンが似た道具を取り違えないよう、名前は必ず出す
+                settingsTitle(settings.tool.label, symbolName: settings.tool.symbolName)
 
-            if tool.usesStyle {
-                colorSwatches(for: tool)
-                Rectangle()
-                    .fill(Color.primary.opacity(0.15))
-                    .frame(width: 1, height: 16)
-                styleDetail(for: tool)
+                if settings.tool.usesStyle {
+                    colorSwatches(for: settings)
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.15))
+                        .frame(width: 1, height: 16)
+                    // 効く先が変わったら欄ごと作り直す。打っている途中の数値は、
+                    // 消える前の欄が元の先へ確定する
+                    styleDetail(for: settings).id(settings.target)
+                } else {
+                    // 隠す道具とトリミングは色も粗さも選ばせない。
+                    // 半透明の色や粗さの足りないモザイクで「隠したつもり」を作らないため
+                    settingsHint(settings.tool.hint)
+                }
             } else {
-                // 隠す道具とトリミングは色も粗さも選ばせない。
-                // 半透明の色や粗さの足りないモザイクで「隠したつもり」を作らないため
-                Text(tool.hint)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                settingsTitle(ImageSelectButton.label, symbolName: ImageSelectButton.symbolName)
+                settingsHint(ImageSelectButton.hint)
             }
         }
         .frame(minWidth: Metrics.settingsMinWidth, alignment: .leading)
     }
 
-    private func colorSwatches(for tool: ImageTool) -> some View {
+    private func settingsTitle(_ title: String, symbolName: String) -> some View {
+        Label(title, systemImage: symbolName)
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .frame(width: Metrics.toolNameWidth, alignment: .leading)
+    }
+
+    private func settingsHint(_ hint: String) -> some View {
+        Text(hint)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+    }
+
+    private func colorSwatches(for settings: ImageStyleSettings) -> some View {
         // ハイライターは白と黒を除く 4 色。半透明の白黒は線として見えない
-        let choices = tool == .highlighter ? Array(StrokeColor.choices.prefix(4)) : StrokeColor.choices
+        let choices = settings.tool == .highlighter ? Array(StrokeColor.choices.prefix(4)) : StrokeColor.choices
         return HStack(spacing: 4) {
             ForEach(choices) { choice in
                 ImageColorSwatch(
                     choice: choice,
-                    isSelected: editor.imageColor == choice.color,
-                    action: { editor.imageColor = choice.color }
+                    // ハイライターは半透明にして描くので、実際に描く色どうしで比べる
+                    isSelected: settings.color == settings.tool.color(selected: choice.color),
+                    action: { editor.setColor(choice.color, for: settings.target) }
                 )
             }
         }
@@ -359,40 +381,64 @@ struct ImageEditorOverlay: View {
     }
 
     @ViewBuilder
-    private func styleDetail(for tool: ImageTool) -> some View {
-        switch tool {
+    private func styleDetail(for settings: ImageStyleSettings) -> some View {
+        switch settings.tool {
         case .text:
             // 文字は太さの三段階ではなくピクセルで指定する。
             // 貼り付け先で並ぶ他の文字と大きさを揃えたいことが多く、
             // 「中」では画像ごとに何ピクセルになるのかが分からない
-            ImageTextSizeField(
-                size: editor.imageTextSize,
+            ImageSteppedField(
+                title: "文字サイズ",
+                unit: "px",
+                accessibilityName: "文字サイズ（ピクセル）",
+                value: Binding(
+                    get: { Int(settings.fontSize.rounded()) },
+                    set: { editor.setTextSize(CGFloat($0), for: settings.target) }
+                ),
                 range: textSizeRange,
-                onChange: editor.setImageTextSize,
-                isEditing: $editor.isEditingImageTextSize
+                step: Metrics.textSizeStep,
+                isEditing: $editor.isEditingImageTextSize,
+                pendingCommit: $editor.pendingNumberCommit
             )
         case .stamp:
             HStack(spacing: 10) {
-                SegmentedChoice(
-                    options: StrokeWeight.allCases,
-                    selection: editor.imageWeight,
-                    accessibilityName: "番号の大きさ",
-                    title: \.stampLabel,
-                    onSelect: { editor.imageWeight = $0 }
+                weightChoice(for: settings, name: "番号の大きさ", title: \.stampLabel)
+                ImageSteppedField(
+                    title: "開始番号",
+                    accessibilityName: "開始番号",
+                    value: Binding(
+                        get: { editor.imageContent.stampStart },
+                        set: { editor.setStampStart($0) }
+                    ),
+                    range: ImageEditRules.stampStartRange,
+                    step: 1,
+                    isEditing: $editor.isEditingStampStart,
+                    pendingCommit: $editor.pendingNumberCommit
                 )
-                Text("次は \(ImageEditRules.nextStampNumber(in: editor.imageContent))")
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                // 打っている間は、同じ場所に確定のキーの案内が出る
+                if !editor.isEditingStampStart {
+                    Text("次は \(ImageEditRules.nextStampNumber(in: editor.imageContent))")
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
         default:
-            SegmentedChoice(
-                options: StrokeWeight.allCases,
-                selection: editor.imageWeight,
-                accessibilityName: "太さ",
-                title: \.label,
-                onSelect: { editor.imageWeight = $0 }
-            )
+            weightChoice(for: settings, name: "太さ", title: \.label)
         }
+    }
+
+    private func weightChoice(
+        for settings: ImageStyleSettings,
+        name: String,
+        title: @escaping (StrokeWeight) -> String
+    ) -> some View {
+        SegmentedChoice(
+            options: StrokeWeight.allCases,
+            selection: settings.weight,
+            accessibilityName: name,
+            title: title,
+            onSelect: { editor.setWeight($0, for: settings.target) }
+        )
     }
 
     /// 指定できる文字の大きさ。読み込みが終わるまでは上限が決まらないので動かせない
