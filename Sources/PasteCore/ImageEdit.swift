@@ -158,7 +158,7 @@ public struct ImageStroke: Equatable, Sendable {
     public let lineWidth: CGFloat
     /// 実際に描く色。`tool` が色を選べない道具なら、渡した色に関わらず黒になる
     public let color: StrokeColor
-    /// `tool == .text` のときに書き込む文字。ほかの道具では空
+    /// `tool == .text` のときに書き込む文字。複数行なら改行で区切る。ほかの道具では空
     public let text: String
     /// 書き込む文字の大きさ（画像ピクセル）。`tool == .text` のときだけ意味を持つ。
     /// プレビューと保存で同じ値を使うため、比率ではなく確定した寸法として持つ

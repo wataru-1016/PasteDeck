@@ -241,7 +241,7 @@ struct ImageEditorOverlay: View {
                     source: source,
                     content: editor.imageContent,
                     draft: editor.imageDraft,
-                    textAnchor: editor.imageTextAnchor,
+                    textEntry: editor.imageTextEntry,
                     text: $editor.imageText,
                     textColor: editor.imageColor,
                     textFontSize: editor.imageTextSize,

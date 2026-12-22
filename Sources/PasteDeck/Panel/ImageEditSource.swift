@@ -76,20 +76,88 @@ extension StrokeColor {
     }
 }
 
-/// 書き込む文字の書体。プレビュー（SwiftUI）と保存（Core Text）で同じ形になるよう、
-/// 定義はここ 1 か所にまとめる
+/// 書き込む文字の書体と描き方。
+///
+/// 確定後の画面（`ImageEditCanvas`）と保存（`ImageAnnotationRenderer`）は `draw` を共有し、
+/// 入力欄（`ImageTextInput`）は同じ行送りとベースラインに揃える。
+/// 書体・行送り・ベースラインの定義はここ 1 か所にまとめる
 enum ImageTextStyle {
+    /// タブの幅の、文字の大きさに対する比率。決めておかないと文字の大きさに依らない固定の幅になり、
+    /// 縮小して見せる画面と実寸で保存する画像でずれる
+    private static let tabWidthRatio: CGFloat = 2
+
     static func swiftUIFont(size: CGFloat) -> Font {
         .system(size: size, weight: .semibold)
+    }
+
+    static func font(size: CGFloat) -> NSFont {
+        .systemFont(ofSize: size, weight: .semibold)
     }
 
     /// Core Text へ直接渡す属性。`NSAttributedString.Key.foregroundColor` は
     /// AppKit 側の鍵なので、`CTLineDraw` に確実に効く CT の鍵を使う
     static func coreTextAttributes(size: CGFloat, color: StrokeColor) -> [NSAttributedString.Key: Any] {
         [
-            NSAttributedString.Key(kCTFontAttributeName as String):
-                NSFont.systemFont(ofSize: size, weight: .semibold),
+            NSAttributedString.Key(kCTFontAttributeName as String): font(size: size),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
         ]
+    }
+
+    static func paragraphStyle(fontSize: CGFloat) -> NSParagraphStyle {
+        let lineHeight = ImageEditRules.textLineHeight(fontSize: fontSize)
+        let style = NSMutableParagraphStyle()
+        style.alignment = .left
+        style.minimumLineHeight = lineHeight
+        style.maximumLineHeight = lineHeight
+        style.tabStops = []
+        style.defaultTabInterval = fontSize * tabWidthRatio
+        return style
+    }
+
+    /// 行の上端からベースラインまで。文字が行の高さの中央に来るように決める。
+    /// 行ごとに測らないのは、絵文字の混じった行だけがわずかに上下するのを防ぐため
+    static func baselineOffset(fontSize: CGFloat) -> CGFloat {
+        let font = font(size: fontSize)
+        // descender は下向きが負
+        return (ImageEditRules.textLineHeight(fontSize: fontSize) + font.ascender + font.descender) / 2
+    }
+
+    /// 文字を 1 行ずつ描く。`origin` は 1 行目の左上で、`context` は左上を原点にしておく
+    static func draw(
+        _ text: String,
+        at origin: CGPoint,
+        fontSize: CGFloat,
+        color: StrokeColor,
+        in context: CGContext
+    ) {
+        let lineHeight = ImageEditRules.textLineHeight(fontSize: fontSize)
+        let baseline = baselineOffset(fontSize: fontSize)
+        for (index, line) in ImageEditRules.textLines(text).enumerated() where !line.isEmpty {
+            // 左上原点のまま描くと文字が裏返るため、行を置く位置で座標系を起こし直す
+            context.saveGState()
+            context.translateBy(x: origin.x, y: origin.y + lineHeight * CGFloat(index) + baseline)
+            context.scaleBy(x: 1, y: -1)
+            context.textPosition = .zero
+            CTLineDraw(coreTextLine(line, fontSize: fontSize, color: color), context)
+            context.restoreGState()
+        }
+    }
+
+    /// 文字が占める大きさ。幅はいちばん長い行、高さは行数ぶん
+    static func size(of text: String, fontSize: CGFloat) -> CGSize {
+        let lines = ImageEditRules.textLines(text)
+        let width = lines
+            .map { CTLineGetTypographicBounds(coreTextLine($0, fontSize: fontSize, color: .black), nil, nil, nil) }
+            .max() ?? 0
+        return CGSize(
+            width: CGFloat(width),
+            height: ImageEditRules.textLineHeight(fontSize: fontSize) * CGFloat(lines.count)
+        )
+    }
+
+    private static func coreTextLine(_ line: String, fontSize: CGFloat, color: StrokeColor) -> CTLine {
+        let attributes = coreTextAttributes(size: fontSize, color: color)
+            .merging([.paragraphStyle: paragraphStyle(fontSize: fontSize)]) { current, _ in current }
+        return CTLineCreateWithAttributedString(NSAttributedString(string: line, attributes: attributes))
     }
 }

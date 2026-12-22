@@ -131,7 +131,13 @@ enum ImageAnnotationRenderer {
 
         case .text:
             guard let anchor = stroke.points.first else { return }
-            drawText(stroke, at: anchor, in: context)
+            ImageTextStyle.draw(
+                ImageEditRules.sanitizedText(stroke.text),
+                at: anchor,
+                fontSize: stroke.fontSize,
+                color: stroke.color,
+                in: context
+            )
 
         case .crop:
             // 切り抜きは描き込みではない（注釈には入らず、`ImageEditContent.crop` で持つ）
@@ -172,31 +178,6 @@ enum ImageAnnotationRenderer {
         context.translateBy(x: 0, y: imageSize.height)
         context.scaleBy(x: 1, y: -1)
         context.draw(mosaic, in: CGRect(origin: .zero, size: imageSize))
-        context.restoreGState()
-    }
-
-    /// 文字も反転したままでは裏返るため、置く位置で座標系を起こし直す。
-    /// 起点は文字の左上で、ベースラインはそこから ascent ぶん下になる
-    private static func drawText(_ stroke: ImageStroke, at anchor: CGPoint, in context: CGContext) {
-        let text = ImageEditRules.sanitizedText(stroke.text)
-        guard !text.isEmpty else { return }
-
-        let attributed = NSAttributedString(
-            string: text,
-            attributes: ImageTextStyle.coreTextAttributes(
-                size: stroke.fontSize,
-                color: stroke.color
-            )
-        )
-        let line = CTLineCreateWithAttributedString(attributed)
-        var ascent: CGFloat = 0
-        _ = CTLineGetTypographicBounds(line, &ascent, nil, nil)
-
-        context.saveGState()
-        context.translateBy(x: anchor.x, y: anchor.y + ascent)
-        context.scaleBy(x: 1, y: -1)
-        context.textPosition = .zero
-        CTLineDraw(line, context)
         context.restoreGState()
     }
 

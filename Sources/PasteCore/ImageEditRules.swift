@@ -42,8 +42,6 @@ public enum ImageEditRules {
 
     /// 文字の大きさを線幅から決めるときの比率
     private static let fontSizeRatio: CGFloat = 3.5
-    /// 書き込める文字数の上限。1 行の注釈に必要な長さは超えている
-    public static let maxTextLength = 120
 
     /// 指定できる文字の大きさ（画像ピクセル）の下限と、上限を画像の短辺から決めるときの比率。
     /// 上限を画像に対する比で持つのは、画像からはみ出すほどの文字を指定できても
@@ -131,16 +129,6 @@ public enum ImageEditRules {
     public static func mosaicBlockSize(forImageSize size: CGSize) -> CGFloat {
         let shortSide = min(size.width, size.height)
         return min(max(shortSide * mosaicBlockRatio, minMosaicBlock), maxMosaicBlock)
-    }
-
-    /// 書き込む文字を 1 行に整える。
-    /// 改行を許すと行送りの計算がプレビューと保存で二重になり、ずれの原因になる
-    public static func sanitizedText(_ text: String) -> String {
-        let singleLine = text
-            .components(separatedBy: .newlines)
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return String(singleLine.prefix(maxTextLength))
     }
 
     /// 数値欄（幅・文字サイズ）に打った文字列をピクセル値として読む。読めなければ nil で、

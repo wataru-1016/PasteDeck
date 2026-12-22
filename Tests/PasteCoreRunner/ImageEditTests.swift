@@ -562,21 +562,6 @@ func runImageEditTests(_ t: TestHarness) {
         )
     }
 
-    t.run("書き込む文字は 1 行に整える") { t in
-        t.expect(ImageEditRules.sanitizedText("  ここ  ") == "ここ", "前後の空白を落とす")
-        t.expect(
-            ImageEditRules.sanitizedText("上\n下") == "上 下",
-            "改行は空白にする（行送りの計算を二重にしないため）"
-        )
-        t.expect(ImageEditRules.sanitizedText("\n\n") == "", "空白だけなら空になる")
-
-        let long = String(repeating: "あ", count: ImageEditRules.maxTextLength + 50)
-        t.expect(
-            ImageEditRules.sanitizedText(long).count == ImageEditRules.maxTextLength,
-            "上限を超えた分は切り捨てる"
-        )
-    }
-
     t.run("道具の数は数字キーの割り当てと釣り合っている") { t in
         // 増やしたときは PanelController.tool(forKeyCode:) のキーコードも足すこと
         t.expect(ImageTool.allCases.count == 10, "道具は 10 個（1〜9、0 のキーに対応）")

@@ -597,7 +597,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     /// 文字を書き込んでいる間のキー操作。
-    /// 打った文字が入力欄へ届くよう、確定（↩）と取り消し（esc）以外はすべて通す
+    /// 打った文字が入力欄へ届くよう、確定（↩）・改行（⇧↩ と ⌥↩）・取り消し（esc）以外はすべて通す
     private func handleImageTextKey(
         _ event: NSEvent,
         modifiers: NSEvent.ModifierFlags
@@ -607,6 +607,15 @@ final class PanelController: NSObject, NSWindowDelegate {
             viewModel.imageEditor.cancelImageText()
             return nil
         case 36, 76:  // return / keypad enter
+            if modifiers == .shift || modifiers == .option {
+                // 入力欄がどのキーを改行とみなすかは、利用者のキー割り当ての設定で変わりうる。
+                // イベントを通さず、改行を直に頼む
+                panel.firstResponder?.tryToPerform(
+                    #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
+                    with: nil
+                )
+                return nil
+            }
             viewModel.imageEditor.commitImageText()
             // ⌘↩ は編集全体の保存でもある。文字を確定してからそのまま保存する
             if modifiers.contains(.command) {
