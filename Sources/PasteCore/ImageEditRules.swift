@@ -17,8 +17,11 @@ public enum ImageResizeTarget: Equatable, Sendable {
 /// - **切り抜き範囲** … 画像座標の矩形。いま画面に映している部分
 /// - **キャンバス座標** … 表示ポイント。マウス操作が届く座標
 public enum ImageEditRules {
-    /// 編集画面に載せる画像の上限。手で直せる分量を超えた巨大画像は対象外にする
-    public static let maxEditableBytes = 32 * 1024 * 1024
+    /// 編集画面に載せる画像の上限。履歴に保存できる上限と揃える。
+    /// これより小さくすると、保存はできたのに二度と編集できない画像ができる
+    /// （描き込んで保存すると PNG が元より大きくなることがある）。
+    /// 展開したときのメモリは、下のピクセル数の上限で抑える
+    public static let maxEditableBytes = CaptureRules.maxItemBytes
     /// 展開後のピクセル数の上限。1 ピクセル 4 バイトで約 200MB
     public static let maxEditablePixels = 50_000_000
 
