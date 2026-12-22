@@ -137,7 +137,9 @@ struct ImageEditorOverlay: View {
         static let resizePanelGap: CGFloat = 8
     }
 
-    @ObservedObject var viewModel: PanelViewModel
+    /// 保存と中止だけに使う。表示する状態は `editor` から読む
+    let viewModel: PanelViewModel
+    @ObservedObject var editor: ImageEditorModel
 
     var body: some View {
         ZStack {
@@ -146,7 +148,7 @@ struct ImageEditorOverlay: View {
                 .contentShape(Rectangle())
                 // テキスト編集と違い、覆いを押しても閉じない。
                 // 描き込みは打ち直しが利かず、誤って捨てる代償が大きい
-                .onTapGesture { viewModel.closeResizePanel() }
+                .onTapGesture { editor.closeResizePanel() }
 
             editorCard
         }
@@ -190,7 +192,7 @@ struct ImageEditorOverlay: View {
                 .buttonStyle(.borderedProminent)
                 .help(ImageSaveMode.overwrite.help)
             }
-            .disabled(viewModel.editingImage == nil)
+            .disabled(editor.editingImage == nil)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
@@ -202,8 +204,8 @@ struct ImageEditorOverlay: View {
                 if group != ImageToolGroup.allCases.first { stripDivider }
                 HStack(spacing: 2) {
                     ForEach(group.tools, id: \.self) { tool in
-                        ImageToolButton(tool: tool, isSelected: viewModel.imageTool == tool) {
-                            viewModel.imageTool = tool
+                        ImageToolButton(tool: tool, isSelected: editor.imageTool == tool) {
+                            editor.imageTool = tool
                         }
                     }
                 }
@@ -211,8 +213,8 @@ struct ImageEditorOverlay: View {
                 .accessibilityLabel(group.label)
             }
             stripDivider
-            ImageUndoButton(isEnabled: !viewModel.imageEdits.isEmpty) {
-                viewModel.undoImageEdit()
+            ImageUndoButton(isEnabled: editor.imageHistory.canUndo) {
+                editor.undoImageEdit()
             }
         }
         .padding(3)
@@ -234,21 +236,21 @@ struct ImageEditorOverlay: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color(nsColor: .underPageBackgroundColor))
 
-            if let source = viewModel.editingImage {
+            if let source = editor.editingImage {
                 ImageEditCanvas(
                     source: source,
-                    edits: viewModel.imageEdits,
-                    draft: viewModel.imageDraft,
-                    textAnchor: viewModel.imageTextAnchor,
-                    text: $viewModel.imageText,
-                    textColor: viewModel.imageColor,
-                    textFontSize: viewModel.imageTextSize,
-                    startsOnImageOnly: viewModel.imageTool.startsOnImageOnly,
-                    onDragChanged: viewModel.updateImageDraft,
-                    onDragEnded: viewModel.commitImageDraft
+                    content: editor.imageContent,
+                    draft: editor.imageDraft,
+                    textAnchor: editor.imageTextAnchor,
+                    text: $editor.imageText,
+                    textColor: editor.imageColor,
+                    textFontSize: editor.imageTextSize,
+                    startsOnImageOnly: editor.imageTool.startsOnImageOnly,
+                    onDragChanged: editor.updateImageDraft,
+                    onDragEnded: editor.commitImageDraft
                 )
                 .padding(8)
-            } else if let error = viewModel.imageEditError {
+            } else if let error = editor.imageEditError {
                 warning(error)
             } else {
                 ProgressView()
@@ -258,14 +260,14 @@ struct ImageEditorOverlay: View {
         // 知らせは画像の上に重ね、出入りでキャンバスの大きさを変えない。
         // 重なった部分からも描き始められるよう、クリックは下のキャンバスへ通す
         .overlay(alignment: .top) {
-            if viewModel.editingImage != nil, let error = viewModel.imageEditError {
+            if editor.editingImage != nil, let error = editor.imageEditError {
                 warning(error)
                     .padding(.top, 12)
                     .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if let feedback = viewModel.imageExportFeedback {
+            if let feedback = editor.imageExportFeedback {
                 toast(feedback, systemImage: "checkmark.circle.fill", tint: .green)
                     .padding(12)
                     .allowsHitTesting(false)
@@ -314,7 +316,7 @@ struct ImageEditorOverlay: View {
     }
 
     private var toolSettings: some View {
-        let tool = viewModel.imageTool
+        let tool = editor.imageTool
         return HStack(spacing: 12) {
             // 黒塗りと四角のようにアイコンが似た道具を取り違えないよう、名前は必ず出す
             Label(tool.label, systemImage: tool.symbolName)
@@ -347,8 +349,8 @@ struct ImageEditorOverlay: View {
             ForEach(choices) { choice in
                 ImageColorSwatch(
                     choice: choice,
-                    isSelected: viewModel.imageColor == choice.color,
-                    action: { viewModel.imageColor = choice.color }
+                    isSelected: editor.imageColor == choice.color,
+                    action: { editor.imageColor = choice.color }
                 )
             }
         }
@@ -364,31 +366,31 @@ struct ImageEditorOverlay: View {
             // 貼り付け先で並ぶ他の文字と大きさを揃えたいことが多く、
             // 「中」では画像ごとに何ピクセルになるのかが分からない
             ImageTextSizeField(
-                size: viewModel.imageTextSize,
+                size: editor.imageTextSize,
                 range: textSizeRange,
-                onChange: viewModel.setImageTextSize,
-                isEditing: $viewModel.isEditingImageTextSize
+                onChange: editor.setImageTextSize,
+                isEditing: $editor.isEditingImageTextSize
             )
         case .stamp:
             HStack(spacing: 10) {
                 SegmentedChoice(
                     options: StrokeWeight.allCases,
-                    selection: viewModel.imageWeight,
+                    selection: editor.imageWeight,
                     accessibilityName: "番号の大きさ",
                     title: \.stampLabel,
-                    onSelect: { viewModel.imageWeight = $0 }
+                    onSelect: { editor.imageWeight = $0 }
                 )
-                Text("次は \(ImageEditRules.nextStampNumber(in: viewModel.imageEdits))")
+                Text("次は \(ImageEditRules.nextStampNumber(in: editor.imageContent))")
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         default:
             SegmentedChoice(
                 options: StrokeWeight.allCases,
-                selection: viewModel.imageWeight,
+                selection: editor.imageWeight,
                 accessibilityName: "太さ",
                 title: \.label,
-                onSelect: { viewModel.imageWeight = $0 }
+                onSelect: { editor.imageWeight = $0 }
             )
         }
     }
@@ -396,21 +398,21 @@ struct ImageEditorOverlay: View {
     /// 指定できる文字の大きさ。読み込みが終わるまでは上限が決まらないので動かせない
     private var textSizeRange: ClosedRange<Int> {
         let lower = Int(ImageEditRules.minFontSize)
-        guard let source = viewModel.editingImage else { return lower...lower }
+        guard let source = editor.editingImage else { return lower...lower }
         return lower...Int(ImageEditRules.maxFontSize(forImageSize: source.size))
     }
 
     /// 書き出しの操作。寸法のボタンでリサイズ欄を開き、形式のメニューで変換してコピーする
     private var outputControls: some View {
-        let isLoaded = viewModel.editingImage != nil
+        let isLoaded = editor.editingImage != nil
         return HStack(spacing: 8) {
-            Button { viewModel.toggleResizePanel() } label: {
+            Button { editor.toggleResizePanel() } label: {
                 HStack(spacing: 5) {
                     Text(outputSizeLabel)
                         .monospacedDigit()
                     Image(systemName: "chevron.up")
                         .font(.system(size: 9, weight: .semibold))
-                        .rotationEffect(.degrees(viewModel.isResizePanelOpen ? 180 : 0))
+                        .rotationEffect(.degrees(editor.isResizePanelOpen ? 180 : 0))
                 }
             }
             .anchorPreference(key: ResizeButtonAnchorKey.self, value: .bounds) { $0 }
@@ -418,8 +420,8 @@ struct ImageEditorOverlay: View {
             .accessibilityLabel("書き出す大きさ \(outputSizeLabel)")
 
             Menu("形式を選んでコピー") {
-                ForEach(viewModel.imageExportFormats, id: \.self) { format in
-                    Button(format.label) { viewModel.copyExportedImage(as: format) }
+                ForEach(editor.imageExportFormats, id: \.self) { format in
+                    Button(format.label) { editor.copyExportedImage(as: format) }
                 }
             }
             .fixedSize()
@@ -430,8 +432,8 @@ struct ImageEditorOverlay: View {
 
     /// 切り抜きとリサイズを反映した、書き出し後の大きさ
     private var outputSizeLabel: String {
-        guard viewModel.editingImage != nil else { return "読み込み中…" }
-        let size = viewModel.imageOutputSize
+        guard editor.editingImage != nil else { return "読み込み中…" }
+        let size = editor.imageOutputSize
         return ImageEditRules.sizeLabel(pixelWidth: Int(size.width), pixelHeight: Int(size.height)) + " px"
     }
 
@@ -441,15 +443,15 @@ struct ImageEditorOverlay: View {
     /// すべてここで受け止めて欄だけを閉じ、キャンバスへは通さない（番号や点を打たない）
     @ViewBuilder
     private func resizePanelLayer(anchor: Anchor<CGRect>?) -> some View {
-        if viewModel.isResizePanelOpen, let anchor {
+        if editor.isResizePanelOpen, let anchor {
             GeometryReader { proxy in
                 let button = proxy[anchor]
                 ZStack(alignment: .topLeading) {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { viewModel.closeResizePanel() }
+                        .onTapGesture { editor.closeResizePanel() }
 
-                    ImageResizePanel(viewModel: viewModel)
+                    ImageResizePanel(editor: editor)
                         .frame(
                             width: max(button.maxX, ImageResizePanel.width),
                             height: max(0, button.minY - Metrics.resizePanelGap),

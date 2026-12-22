@@ -77,8 +77,8 @@ public enum ImageEditRules {
     }
 
     /// 保存すべき編集か。何も操作していなければ履歴を書き換えない
-    public static func shouldSave(_ edits: [ImageEdit]) -> Bool {
-        !edits.isEmpty
+    public static func shouldSave(_ content: ImageEditContent) -> Bool {
+        !content.annotations.isEmpty || content.crop != nil
     }
 
     // MARK: - 描き込み
@@ -201,26 +201,15 @@ public enum ImageEditRules {
         )
     }
 
-    // MARK: - 操作の畳み込み
+    // MARK: - 編集中の内容
 
-    /// いま有効な切り抜き範囲（画像座標）。
-    /// 切り抜きを重ねた場合は最後のものだけが効く。取り消すと 1 つ前の範囲へ戻る
-    public static func cropRect(in edits: [ImageEdit], imageSize: CGSize) -> CGRect {
+    /// いま有効な切り抜き範囲（画像座標）。切り抜いていなければ画像全体。
+    /// 切り抜きを重ねると、前の範囲と重なる部分だけが残る（`ImageEditContent.applying`）
+    public static func cropRect(in content: ImageEditContent, imageSize: CGSize) -> CGRect {
         let full = CGRect(origin: .zero, size: imageSize)
-        for edit in edits.reversed() {
-            guard case .crop(let rect) = edit else { continue }
-            let clipped = rect.intersection(full)
-            return clipped.isNull ? full : clipped
-        }
-        return full
-    }
-
-    /// 描き込みだけを取り出す
-    public static func strokes(in edits: [ImageEdit]) -> [ImageStroke] {
-        edits.compactMap { edit in
-            guard case .stroke(let stroke) = edit else { return nil }
-            return stroke
-        }
+        guard let crop = content.crop else { return full }
+        let clipped = crop.intersection(full)
+        return clipped.isNull ? full : clipped
     }
 
     /// 切り抜きとして受け付ける範囲か。誤クリックで画像が消し飛ぶのを防ぐ
@@ -231,8 +220,8 @@ public enum ImageEditRules {
     }
 
     /// 切り抜き範囲外のスタンプも含めて数える。
-    public static func nextStampNumber(in edits: [ImageEdit]) -> Int {
-        strokes(in: edits).filter { $0.tool == .stamp }.count + 1
+    public static func nextStampNumber(in content: ImageEditContent) -> Int {
+        content.strokes.filter { $0.tool == .stamp }.count + 1
     }
 
     public static func stampDiameter(lineWidth: CGFloat) -> CGFloat { max(20, lineWidth * 6) }

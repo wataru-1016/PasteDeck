@@ -381,7 +381,7 @@ struct PanelEditorOverlay: View {
         if viewModel.editingItem != nil {
             TextEditorOverlay(viewModel: viewModel)
         } else if viewModel.isImageEditing {
-            ImageEditorOverlay(viewModel: viewModel)
+            ImageEditorOverlay(viewModel: viewModel, editor: viewModel.imageEditor)
         } else if viewModel.isPreviewing, let item = viewModel.selectedItem {
             QuickPreviewOverlay(item: item, viewModel: viewModel)
         }

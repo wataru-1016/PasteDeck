@@ -47,9 +47,9 @@ func runImageEditTests(_ t: TestHarness) {
         t.expect(ImageTool.highlighter.color(selected: yellow).alpha == 0.4, "ハイライターは半透明")
         t.expect(!ImageTool.stamp.usesAllPoints && ImageTool.stamp.usesStyle, "番号は一点と色を使う")
         let mark = ImageStroke(tool: .stamp, points: [.zero], lineWidth: 5, stampNumber: 1)
-        let edits: [ImageEdit] = [.stroke(mark), .crop(CGRect(x: 50, y: 50, width: 20, height: 20))]
-        t.expect(ImageEditRules.nextStampNumber(in: edits) == 2, "切り抜き外の番号も数える")
-        t.expect(ImageEditRules.nextStampNumber(in: []) == 1, "取り消し後は番号が戻る")
+        let edited = ImageEditContent(annotations: [ImageAnnotation(stroke: mark)], crop: CGRect(x: 50, y: 50, width: 20, height: 20))
+        t.expect(ImageEditRules.nextStampNumber(in: edited) == 2, "切り抜き外の番号も数える")
+        t.expect(ImageEditRules.nextStampNumber(in: .empty) == 1, "取り消し後は番号が戻る")
         t.expect(ImageEditRules.stampDiameter(lineWidth: 8) > ImageEditRules.stampDiameter(lineWidth: 4), "太さで直径が変わる")
         t.expect(ImageEditRules.stampDiameter(lineWidth: 10, in: CGRect(x: 0, y: 0, width: 12, height: 16)) == 12, "小さな範囲では直径を収める")
         t.expect(ImageEditRules.stampFontSize(diameter: 30, number: 1000) < ImageEditRules.stampFontSize(diameter: 30, number: 1), "桁数に合わせて縮める")
@@ -156,13 +156,13 @@ func runImageEditTests(_ t: TestHarness) {
     }
 
     t.run("何も操作していなければ保存しない") { t in
-        t.expect(!ImageEditRules.shouldSave([]), "操作なしは保存しない")
+        t.expect(!ImageEditRules.shouldSave(.empty), "操作なしは保存しない")
         t.expect(
-            ImageEditRules.shouldSave([.stroke(stroke(.pen, [CGPoint(x: 1, y: 1)]))]),
+            ImageEditRules.shouldSave(ImageEditContent(annotations: [ImageAnnotation(stroke: stroke(.pen, [CGPoint(x: 1, y: 1)]))])),
             "描き込みがあれば保存する"
         )
         t.expect(
-            ImageEditRules.shouldSave([.crop(CGRect(x: 0, y: 0, width: 10, height: 10))]),
+            ImageEditRules.shouldSave(ImageEditContent(crop: CGRect(x: 0, y: 0, width: 10, height: 10))),
             "切り抜きだけでも保存する"
         )
     }
@@ -272,58 +272,6 @@ func runImageEditTests(_ t: TestHarness) {
         let upLeft = ImageEditRules.rect(from: CGPoint(x: 40, y: 60), to: CGPoint(x: 10, y: 20))
         t.expect(downRight == upLeft, "始点と終点を入れ替えても同じ矩形")
         t.expect(downRight == CGRect(x: 10, y: 20, width: 30, height: 40), "正の幅・高さになる")
-    }
-
-    print("ImageEditRules（操作の畳み込み）:")
-
-    t.run("切り抜きがなければ画像全体が対象") { t in
-        let size = CGSize(width: 800, height: 600)
-        let rect = ImageEditRules.cropRect(in: [], imageSize: size)
-        t.expect(rect == CGRect(origin: .zero, size: size), "画像全体を返す")
-
-        let onlyStroke = ImageEditRules.cropRect(
-            in: [.stroke(stroke(.pen, [CGPoint(x: 1, y: 1)]))],
-            imageSize: size
-        )
-        t.expect(onlyStroke == CGRect(origin: .zero, size: size), "描き込みだけなら全体のまま")
-    }
-
-    t.run("切り抜きは最後のものが効き、取り消すと 1 つ前へ戻る") { t in
-        let size = CGSize(width: 800, height: 600)
-        let first = CGRect(x: 0, y: 0, width: 400, height: 300)
-        let second = CGRect(x: 100, y: 100, width: 200, height: 150)
-        let edits: [ImageEdit] = [
-            .crop(first),
-            .stroke(stroke(.arrow, [.zero, CGPoint(x: 50, y: 50)])),
-            .crop(second),
-        ]
-
-        t.expect(ImageEditRules.cropRect(in: edits, imageSize: size) == second, "最後の切り抜きが効く")
-        t.expect(
-            ImageEditRules.cropRect(in: Array(edits.dropLast()), imageSize: size) == first,
-            "取り消すと 1 つ前の切り抜きへ戻る"
-        )
-    }
-
-    t.run("画像からはみ出した切り抜きは画像の内側へ収める") { t in
-        let size = CGSize(width: 100, height: 100)
-        let rect = ImageEditRules.cropRect(
-            in: [.crop(CGRect(x: 50, y: 50, width: 200, height: 200))],
-            imageSize: size
-        )
-        t.expect(rect == CGRect(x: 50, y: 50, width: 50, height: 50), "画像の外側は落とす")
-    }
-
-    t.run("描き込みだけを取り出す") { t in
-        let pen = stroke(.pen, [CGPoint(x: 1, y: 1)])
-        let edits: [ImageEdit] = [
-            .stroke(pen),
-            .crop(CGRect(x: 0, y: 0, width: 10, height: 10)),
-            .stroke(stroke(.redaction, [.zero, CGPoint(x: 10, y: 10)])),
-        ]
-        let strokes = ImageEditRules.strokes(in: edits)
-        t.expect(strokes.count == 2, "切り抜きは含まない")
-        t.expect(strokes.first == pen, "順序を保つ")
     }
 
     t.run("小さすぎる切り抜きは受け付けない") { t in

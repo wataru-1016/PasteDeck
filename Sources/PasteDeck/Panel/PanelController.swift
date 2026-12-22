@@ -545,22 +545,22 @@ final class PanelController: NSObject, NSWindowDelegate {
     ) -> NSEvent? {
         // 数値欄が先。文字の入力欄を出したまま大きさを変えることがあり、
         // そのとき打った数字は道具の切り替えではなく数値欄へ届かなければならない
-        if viewModel.isEditingImageWidth {
-            if [53, 36, 76].contains(event.keyCode) { viewModel.isEditingImageWidth = false; return nil }
+        if viewModel.imageEditor.isEditingImageWidth {
+            if [53, 36, 76].contains(event.keyCode) { viewModel.imageEditor.isEditingImageWidth = false; return nil }
             return event
         }
-        if viewModel.isEditingImageTextSize {
+        if viewModel.imageEditor.isEditingImageTextSize {
             return handleImageTextSizeKey(event)
         }
-        if viewModel.isTypingImageText {
+        if viewModel.imageEditor.isTypingImageText {
             return handleImageTextKey(event, modifiers: modifiers)
         }
 
         switch event.keyCode {
         case 53:  // esc
             // リサイズ欄を開いているときは欄だけを閉じる。編集画面ごと閉じると描き込みが消える
-            if viewModel.isResizePanelOpen {
-                viewModel.closeResizePanel()
+            if viewModel.imageEditor.isResizePanelOpen {
+                viewModel.imageEditor.closeResizePanel()
             } else {
                 viewModel.cancelEditing()
             }
@@ -570,11 +570,11 @@ final class PanelController: NSObject, NSWindowDelegate {
             viewModel.commitImageEditing(mode: Self.saveMode(for: modifiers))
             return nil
         case 6 where modifiers == .command:  // ⌘Z
-            viewModel.undoImageEdit()
+            viewModel.imageEditor.undoImageEdit()
             return nil
         default:
             if modifiers.isEmpty, let tool = Self.tool(forKeyCode: event.keyCode) {
-                viewModel.imageTool = tool
+                viewModel.imageEditor.imageTool = tool
                 return nil
             }
             // ⌘Q などアプリ全体のキー等価はメインメニューへ通す
@@ -589,7 +589,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func handleImageTextSizeKey(_ event: NSEvent) -> NSEvent? {
         switch event.keyCode {
         case 53, 36, 76:  // esc / return / keypad enter
-            viewModel.isEditingImageTextSize = false
+            viewModel.imageEditor.isEditingImageTextSize = false
             return nil
         default:
             return event
@@ -604,10 +604,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     ) -> NSEvent? {
         switch event.keyCode {
         case 53:  // esc
-            viewModel.cancelImageText()
+            viewModel.imageEditor.cancelImageText()
             return nil
         case 36, 76:  // return / keypad enter
-            viewModel.commitImageText()
+            viewModel.imageEditor.commitImageText()
             // ⌘↩ は編集全体の保存でもある。文字を確定してからそのまま保存する
             if modifiers.contains(.command) {
                 viewModel.commitImageEditing(mode: Self.saveMode(for: modifiers))
