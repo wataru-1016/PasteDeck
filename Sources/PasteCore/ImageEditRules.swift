@@ -51,6 +51,13 @@ public enum ImageEditRules {
     public static let minFontSize: CGFloat = 6
     private static let maxFontSizeRatio: CGFloat = 0.5
 
+    /// 画像を開いたときの文字の大きさを、画像の短辺から決めるときの比率と下限（画像ピクセル）。
+    /// 縮小して表示される画像では、編集画面でおよそ 24pt に見える大きさになる。
+    /// 下限は、縮小せずに表示される小さな画像でも同じ大きさから始まるようにするため。
+    /// 線幅から決めていたときは、編集画面で 13pt ほどにしか見えず、小さな画像では 7px まで縮んでいた
+    private static let defaultFontSizeRatio: CGFloat = 0.04
+    private static let minDefaultFontSize: CGFloat = 24
+
     /// モザイク 1 マスの大きさを画像の短辺から決めるときの比率と上下限。
     /// 粗さを選ばせないのは、細かいモザイクだと元の文字が読み取れてしまうため
     private static let mosaicBlockRatio: CGFloat = 0.016
@@ -99,9 +106,13 @@ public enum ImageEditRules {
     }
 
     /// 画像を開いたときに最初に入れておく文字の大きさ（画像ピクセル）。
-    /// 線幅と同じ決め方にしてあるので、4K でも小さな画像でも読める大きさから始まる
+    /// 画像の短辺に対する比で決め、小さな画像では下限から始める。
+    /// 線幅の上限には合わせない（合わせると、巨大な画像で文字だけ小さく見える）。
+    /// 下限を先に当ててから範囲に収めるので、ごく小さな画像でも指定できる上限は超えない
     public static func defaultFontSize(forImageSize size: CGSize) -> CGFloat {
-        clampedFontSize(fontSize(forLineWidth: lineWidth(forImageSize: size)), forImageSize: size)
+        let shortSide = min(size.width, size.height)
+        let preferred = max(shortSide * defaultFontSizeRatio, minDefaultFontSize)
+        return clampedFontSize(preferred, forImageSize: size)
     }
 
     /// その画像で指定できる文字の大きさの上限（画像ピクセル）
