@@ -146,6 +146,10 @@ func runImageEditTests(_ t: TestHarness) {
             !ImageEditRules.canEdit(kind: .image, byteSize: ImageEditRules.maxEditableBytes + 1),
             "上限超過は編集できない"
         )
+        t.expect(
+            ImageEditRules.canEdit(kind: .image, byteSize: CaptureRules.maxItemBytes),
+            "保存できる大きさの画像は、また編集できる"
+        )
         t.expect(ImageEditRules.canEdit(pixelWidth: 5000, pixelHeight: 4000), "2000 万画素は展開できる")
         t.expect(!ImageEditRules.canEdit(pixelWidth: 20000, pixelHeight: 20000), "4 億画素は展開しない")
         t.expect(!ImageEditRules.canEdit(pixelWidth: 0, pixelHeight: 100), "幅 0 は編集できない")
