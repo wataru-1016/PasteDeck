@@ -76,7 +76,7 @@ enum ImageAnnotationRenderer {
             context.saveGState()
             context.setBlendMode(.multiply)
             context.setLineCap(.butt)
-            context.setLineWidth(stroke.lineWidth * 3.5)
+            context.setLineWidth(stroke.drawnLineWidth)
             drawPen(stroke, in: context)
             context.restoreGState()
         case .stamp:
@@ -149,7 +149,7 @@ enum ImageAnnotationRenderer {
         guard let first = stroke.points.first else { return }
         guard stroke.points.count > 1 else {
             // 点を打っただけでは線にならないので、線幅と同じ直径の丸を置く
-            let width = stroke.lineWidth * (stroke.tool == .highlighter ? 3.5 : 1)
+            let width = stroke.drawnLineWidth
             let radius = width / 2
             context.fillEllipse(in: CGRect(
                 x: first.x - radius,

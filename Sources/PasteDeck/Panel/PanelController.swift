@@ -518,7 +518,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         modifiers: NSEvent.ModifierFlags
     ) -> NSEvent? {
         if viewModel.isImageEditing {
-            return handleImageEditingKey(event, modifiers: modifiers)
+            return ImageEditingKeyHandler(viewModel: viewModel) { [weak self] in self?.panel.firstResponder }
+                .handle(event, modifiers: modifiers)
         }
 
         switch event.keyCode {
@@ -532,113 +533,6 @@ final class PanelController: NSObject, NSWindowDelegate {
         default:
             return event
         }
-    }
-
-    /// 画像編集中のキー操作。
-    ///
-    /// 文字入力を使わないため、⌘ を伴わないキーはここですべて消費する。通してしまうと
-    /// 編集画面の裏で検索が絞り込まれ、閉じたときに履歴の並びが変わってしまう。
-    /// ⌘Z も横取りする（メインメニューの「取り消す」はテキスト欄向けのため）
-    private func handleImageEditingKey(
-        _ event: NSEvent,
-        modifiers: NSEvent.ModifierFlags
-    ) -> NSEvent? {
-        // 数値欄が先。文字の入力欄を出したまま大きさを変えることがあり、
-        // そのとき打った数字は道具の切り替えではなく数値欄へ届かなければならない
-        if viewModel.imageEditor.isEditingImageWidth {
-            if [53, 36, 76].contains(event.keyCode) { viewModel.imageEditor.isEditingImageWidth = false; return nil }
-            return event
-        }
-        if viewModel.imageEditor.isEditingImageTextSize {
-            return handleImageTextSizeKey(event)
-        }
-        if viewModel.imageEditor.isTypingImageText {
-            return handleImageTextKey(event, modifiers: modifiers)
-        }
-
-        switch event.keyCode {
-        case 53:  // esc
-            // リサイズ欄を開いているときは欄だけを閉じる。編集画面ごと閉じると描き込みが消える
-            if viewModel.imageEditor.isResizePanelOpen {
-                viewModel.imageEditor.closeResizePanel()
-            } else {
-                viewModel.cancelEditing()
-            }
-            return nil
-        case 36, 76:  // return / keypad enter
-            guard modifiers.contains(.command) else { return nil }
-            viewModel.commitImageEditing(mode: Self.saveMode(for: modifiers))
-            return nil
-        case 6 where modifiers == .command:  // ⌘Z
-            viewModel.imageEditor.undoImageEdit()
-            return nil
-        default:
-            if modifiers.isEmpty, let tool = Self.tool(forKeyCode: event.keyCode) {
-                viewModel.imageEditor.imageTool = tool
-                return nil
-            }
-            // ⌘Q などアプリ全体のキー等価はメインメニューへ通す
-            return modifiers.contains(.command) ? event : nil
-        }
-    }
-
-    /// 文字の大きさを打ち込んでいる間のキー操作。
-    ///
-    /// ↩ と esc はどちらも「数値を確定して欄から抜ける」にする。esc をそのまま通すと
-    /// 大きさを打ち直しただけのつもりで編集画面ごと閉じてしまい、描き込みが消える
-    private func handleImageTextSizeKey(_ event: NSEvent) -> NSEvent? {
-        switch event.keyCode {
-        case 53, 36, 76:  // esc / return / keypad enter
-            viewModel.imageEditor.isEditingImageTextSize = false
-            return nil
-        default:
-            return event
-        }
-    }
-
-    /// 文字を書き込んでいる間のキー操作。
-    /// 打った文字が入力欄へ届くよう、確定（↩）・改行（⇧↩ と ⌥↩）・取り消し（esc）以外はすべて通す
-    private func handleImageTextKey(
-        _ event: NSEvent,
-        modifiers: NSEvent.ModifierFlags
-    ) -> NSEvent? {
-        switch event.keyCode {
-        case 53:  // esc
-            viewModel.imageEditor.cancelImageText()
-            return nil
-        case 36, 76:  // return / keypad enter
-            if modifiers == .shift || modifiers == .option {
-                // 入力欄がどのキーを改行とみなすかは、利用者のキー割り当ての設定で変わりうる。
-                // イベントを通さず、改行を直に頼む
-                panel.firstResponder?.tryToPerform(
-                    #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
-                    with: nil
-                )
-                return nil
-            }
-            viewModel.imageEditor.commitImageText()
-            // ⌘↩ は編集全体の保存でもある。文字を確定してからそのまま保存する
-            if modifiers.contains(.command) {
-                viewModel.commitImageEditing(mode: Self.saveMode(for: modifiers))
-            }
-            return nil
-        default:
-            return event
-        }
-    }
-
-    /// ⌘↩ は上書き、⇧⌘↩ は新規。⇧ の有無だけで元画像が残るかどうかが変わるため、
-    /// 判定は 1 か所に置いて呼び出し側で書き分けない
-    private static func saveMode(for modifiers: NSEvent.ModifierFlags) -> ImageSaveMode {
-        modifiers.contains(.shift) ? .addNew : .overwrite
-    }
-
-    /// 1〜9、0 でツールバーの道具を切り替える。
-    private static func tool(forKeyCode keyCode: UInt16) -> ImageTool? {
-        guard let index = NumberKeyRules.toolIndex(forKeyCode: keyCode),
-              index < ImageTool.allCases.count
-        else { return nil }
-        return ImageTool.allCases[index]
     }
 
     // MARK: - 内部処理
