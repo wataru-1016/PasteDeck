@@ -18,7 +18,7 @@ public struct ImageSelectionDrag: Equatable, Sendable {
     /// 押した先にあった注釈。nil なら何もないところを押した
     public let targetID: UUID?
     /// つまみを押したときの、そのつまみ。nil なら全体を動かす
-    let handle: ImageHandle?
+    public let handle: ImageHandle?
     /// 押したまま、意図して動かしたか。一度動かしたら、元の位置の近くへ戻しても押しただけには戻さない
     public let hasMoved: Bool
 
@@ -50,6 +50,14 @@ public struct ImageSelectionDrag: Equatable, Sendable {
             : selected
         self.init(
             targetID: hit?.id, handle: grabbed, hasMoved: false,
+            start: start, location: start, pixelsPerPoint: pixelsPerPoint
+        )
+    }
+
+    /// つかんだところが決まっているときの、押した時点の状態（入力中の文字の欄で使う）
+    public init(grabbing handle: ImageHandle?, of targetID: UUID, at start: CGPoint, pixelsPerPoint: CGFloat) {
+        self.init(
+            targetID: targetID, handle: handle, hasMoved: false,
             start: start, location: start, pixelsPerPoint: pixelsPerPoint
         )
     }
@@ -89,27 +97,36 @@ public struct ImageSelectionDrag: Equatable, Sendable {
         imageSize: CGSize,
         textSize: ImageTextMeasure
     ) -> ImageEditContent? {
-        guard hasMoved, let targetID, let stroke = content.editableAnnotation(targetID)?.stroke else { return nil }
+        guard let targetID, let stroke = content.editableAnnotation(targetID)?.stroke else { return nil }
         let bounds = ImageEditRules.cropRect(in: content, imageSize: imageSize)
+        return applied(to: stroke, in: bounds, imageSize: imageSize, textSize: textSize)
+            .flatMap { content.replacing(targetID, with: $0) }
+    }
+
+    /// ドラッグした分を反映した形。`stroke` には押した時点の形を渡す。押しただけのときは nil
+    public func applied(
+        to stroke: ImageStroke,
+        in bounds: CGRect,
+        imageSize: CGSize,
+        textSize: ImageTextMeasure
+    ) -> ImageStroke? {
+        guard hasMoved else { return nil }
         let delta = CGVector(dx: location.x - start.x, dy: location.y - start.y)
         guard let handle else {
-            return content.replacing(
-                targetID,
-                with: ImageEditRules.moved(stroke, by: delta, in: bounds, textSize: textSize)
-            )
+            return ImageEditRules.moved(stroke, by: delta, in: bounds, textSize: textSize)
         }
         // つまみの中心から外れたところを押しても、押した瞬間に形が跳ねないよう、移動量で動かす
         guard let origin = ImageEditRules.handles(of: stroke, textSize: textSize)
             .first(where: { $0.handle == handle })?.point
         else { return nil }
-        return content.replacing(targetID, with: ImageEditRules.resized(
+        return ImageEditRules.resized(
             stroke,
             dragging: handle,
             to: CGPoint(x: origin.x + delta.dx, y: origin.y + delta.dy),
             in: bounds,
             imageSize: imageSize,
             textSize: textSize
-        ))
+        )
     }
 
     /// 押した点に近いつまみ。小さな形ではつまみどうしが重なるので、いちばん近いものを選ぶ

@@ -377,12 +377,15 @@ final class PanelController: NSObject, NSWindowDelegate {
             }
             stopHoldSession()
         }
+        let modifiers = event.modifierFlags.intersection(Self.significantModifiers)
+
         // 日本語入力の変換中はすべてのキーを IME へ渡す。↩ は変換の確定、← → は
         // 変換範囲の調整、↑ ↓ は候補の選択、esc は変換の取り消しに使われるため、
         // ここで奪うと検索が打てない（コマンドパレットの ↑ ↓ もこの判定より後で扱う）
-        if isComposingText { return event }
-
-        let modifiers = event.modifierFlags.intersection(Self.significantModifiers)
+        if isComposingText {
+            // 画像に打つ文字の大きさ（⌘+ / ⌘-）だけは、変換に使われないので先に受ける
+            return imageEditingKeys.changeFontSize(event, modifiers: modifiers) ? nil : event
+        }
 
         if viewModel.isEditing {
             return handleEditingKey(event, modifiers: modifiers)
@@ -511,6 +514,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// 画像編集中のキー操作の受け手
+    private var imageEditingKeys: ImageEditingKeyHandler {
+        ImageEditingKeyHandler(viewModel: viewModel) { [weak self] in self?.panel.firstResponder }
+    }
+
     /// 編集中のキー操作。↩ は改行として編集欄へ渡すため、保存は ⌘↩ に割り当てる。
     /// ⌘A や ⌘C などの標準編集キーは `default` で通し、メインメニュー（`MainMenu`）へ任せる
     private func handleEditingKey(
@@ -518,8 +526,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         modifiers: NSEvent.ModifierFlags
     ) -> NSEvent? {
         if viewModel.isImageEditing {
-            return ImageEditingKeyHandler(viewModel: viewModel) { [weak self] in self?.panel.firstResponder }
-                .handle(event, modifiers: modifiers)
+            return imageEditingKeys.handle(event, modifiers: modifiers)
         }
 
         switch event.keyCode {

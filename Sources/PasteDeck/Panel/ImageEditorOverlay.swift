@@ -133,8 +133,6 @@ struct ImageEditorOverlay: View {
         /// 道具によって下段が 1 行と 2 行の間で切り替わらないようにする
         static let settingsMinWidth: CGFloat = 620
         static let toolNameWidth: CGFloat = 112
-        /// 文字サイズの ▲▼ 一回分の刻み。1px 刻みでは大きな画像で見た目が変わらず、押した手応えがない
-        static let textSizeStep = 2
         /// リサイズ欄と寸法のボタンの間隔
         static let resizePanelGap: CGFloat = 8
     }
@@ -249,7 +247,7 @@ struct ImageEditorOverlay: View {
                     content: editor.displayedContent,
                     draft: editor.imageDraft,
                     selection: editor.framedAnnotation,
-                    textEntry: editor.imageTextEntry,
+                    textEntry: editor.visibleTextEntry,
                     text: $editor.imageText,
                     textColor: editor.entryColor,
                     textFontSize: editor.entryFontSize,
@@ -396,7 +394,7 @@ struct ImageEditorOverlay: View {
                     set: { editor.setTextSize(CGFloat($0), for: settings.target) }
                 ),
                 range: textSizeRange,
-                step: Metrics.textSizeStep,
+                step: Int(ImageEditRules.fontSizeStep),
                 isEditing: $editor.isEditingImageTextSize,
                 pendingCommit: $editor.pendingNumberCommit
             )

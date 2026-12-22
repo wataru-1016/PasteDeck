@@ -129,6 +129,8 @@ final class ImageEditorModel: ObservableObject {
     private var imageDraftPoints: [CGPoint] = []
     /// 選択モードでのドラッグ。離すまで編集内容には入れない
     @Published private var selectionDrag: ImageSelectionDrag?
+    /// 入力欄の枠かつまみのドラッグ。欄が途中で閉じても、離すまで残して続きの動きを捨てる
+    private var textEntryDrag: ImageTextEntryDrag?
     /// いまのドラッグの押した点（キャンバス座標）。離すと nil に戻る
     private var dragStart: CGPoint?
     /// いまのドラッグを、離すまで無視するか。途中でモードが変わったときに、
@@ -233,7 +235,9 @@ final class ImageEditorModel: ObservableObject {
         guard let source = editingImage else { return }
         if dragStart != drag.canvasStart { beginDrag(drag, source: source) }
         guard !ignoresDrag else { return }
-        if isSelectMode {
+        if textEntryDrag != nil {
+            updateTextEntryDrag(to: drag.location, source: source)
+        } else if isSelectMode {
             selectionDrag = selectionDrag?.moved(to: drag.location)
         } else {
             // 画像の外へドラッグしても、描き込みは見えている範囲に留める
@@ -243,10 +247,12 @@ final class ImageEditorModel: ObservableObject {
     }
 
     func canvasDragEnded() {
-        let isIgnored = ignoresDrag
+        // 入力欄の移動と大きさは、動かしている間に反映し終えている
+        let isFinished = ignoresDrag || textEntryDrag != nil
         dragStart = nil
         ignoresDrag = false
-        guard !isIgnored else { return }
+        textEntryDrag = nil
+        guard !isFinished else { return }
         if isSelectMode { commitSelectionDrag() } else { commitImageDraft() }
     }
 
@@ -257,6 +263,19 @@ final class ImageEditorModel: ObservableObject {
         // 打った数値は、これから置く・動かす注釈より先に効かせる
         commitPendingNumber()
         endNumberEditing()
+        // 入力欄の枠とつまみは、どのモードでも先に受ける。後に回すと、
+        // 欄の外を押したとみなして、打っている途中の文字を確定してしまう
+        if let grab = drag.textEntryGrab, let entry = visibleTextEntry {
+            ignoresDrag = false
+            textEntryDrag = ImageTextEntryDrag(
+                grab: grab,
+                entry: entry,
+                fontSize: entryFontSize,
+                at: drag.start,
+                pixelsPerPoint: drag.pixelsPerPoint
+            )
+            return
+        }
         guard isSelectMode else {
             // 画像の外は端へ寄せて画像座標にする。範囲で決まる道具はそれで端に揃えられるが、
             // 番号や文字のように押した 1 点が形になる道具は、外を押しただけで端に残ってしまう
@@ -290,6 +309,7 @@ final class ImageEditorModel: ObservableObject {
         imageDraftPoints = []
         imageDraft = nil
         selectionDrag = nil
+        textEntryDrag = nil
     }
 
     /// ドラッグ中の操作を更新する。`point` は画像のピクセル座標
@@ -478,19 +498,29 @@ final class ImageEditorModel: ObservableObject {
         record(imageContent.numberingStamps(from: number))
     }
 
+    /// 入力中の文字の大きさを、いまの大きさから増減する（⌘+ / ⌘-）
+    func changeEntryFontSize(by delta: CGFloat) {
+        guard isTypingImageText, let settings = styleSettings else { return }
+        setTextSize(entryFontSize + delta, for: settings.target)
+    }
+
     /// その注釈を打ち直している途中なら、入力欄の見た目だけを変えて true を返す。
     /// 確定（↩）で文字と一緒に 1 手になり、取り消し（esc）で一緒に戻る
     private func restyleRetyping(_ id: UUID, _ change: (ImageStroke) -> ImageStroke) -> Bool {
-        guard let entry = imageTextEntry, let retyping = entry.retyping, retyping.id == id else { return false }
-        imageTextEntry = entry.restyled(change(retyping.stroke))
+        guard let entry = imageTextEntry, entry.retyping?.id == id else { return false }
+        imageTextEntry = entry.restyled(change)
         return true
     }
 
-    private func keepingVisible(_ stroke: ImageStroke, source: ImageEditSource) -> ImageStroke {
+    private func keepingVisible(
+        _ stroke: ImageStroke,
+        source: ImageEditSource,
+        textSize: ImageTextMeasure = ImageTextStyle.size
+    ) -> ImageStroke {
         ImageEditRules.keepingVisible(
             stroke,
             in: ImageEditRules.cropRect(in: imageContent, imageSize: source.size),
-            textSize: ImageTextStyle.size
+            textSize: textSize
         )
     }
 
@@ -499,6 +529,36 @@ final class ImageEditorModel: ObservableObject {
     /// 入力欄に出す文字の色と大きさ
     var entryColor: StrokeColor { imageTextEntry?.retyping?.stroke.color ?? imageColor }
     var entryFontSize: CGFloat { imageTextEntry?.retyping?.stroke.fontSize ?? imageTextSize }
+
+    /// 画面に出す入力欄。端へ動かしたあとに文字を減らしたり小さくしたりしても、
+    /// 一部が必ず見える位置に出す。確定するときも同じ規則で位置を決める
+    var visibleTextEntry: ImageTextEntry? {
+        guard let entry = imageTextEntry, let source = editingImage else { return nil }
+        let typed = ImageStroke(tool: .text, points: [entry.origin], lineWidth: 0, text: imageText, fontSize: entryFontSize)
+        let visible = keepingVisible(typed, source: source, textSize: ImageTextEntryLayout.textSize)
+        return visible.points.first.map(entry.moved) ?? entry
+    }
+
+    private func updateTextEntryDrag(to location: CGPoint, source: ImageEditSource) {
+        guard let drag = textEntryDrag?.moved(to: location) else { return }
+        textEntryDrag = drag
+        // ドラッグの途中で確定や取り消しをしたら、離すまで何もしない
+        guard let entry = imageTextEntry, entry.id == drag.entryID,
+              let applied = drag.applied(
+                  text: imageText,
+                  currentFontSize: entryFontSize,
+                  in: ImageEditRules.cropRect(in: imageContent, imageSize: source.size),
+                  imageSize: source.size
+              )
+        else { return }
+        let moved = entry.moved(to: applied.origin)
+        if entry.retyping == nil {
+            imageTextSize = applied.fontSize
+            imageTextEntry = moved
+        } else {
+            imageTextEntry = moved.restyled { $0.with(fontSize: applied.fontSize) }
+        }
+    }
 
     /// 置いてあるテキストの打ち直しを始める（選択モードでのダブルクリック）
     private func retypeText(_ id: UUID) {
@@ -521,7 +581,7 @@ final class ImageEditorModel: ObservableObject {
             commitRetyping(retyping, text: text, source: source)
             return
         }
-        record(imageContent.applying(.stroke(ImageStroke(
+        let stroke = ImageStroke(
             tool: .text,
             points: [entry.origin],
             lineWidth: lineWidth(for: .text, imageSize: source.size),
@@ -530,7 +590,8 @@ final class ImageEditorModel: ObservableObject {
             // 打ち終わった時点の大きさで書き込む。入力中に大きさを変えられるようにするため、
             // 入力欄を出した時点の値は覚えない
             fontSize: imageTextSize
-        )), imageSize: source.size))
+        )
+        record(imageContent.applying(.stroke(keepingVisible(stroke, source: source)), imageSize: source.size))
     }
 
     /// 打ち直した文字を、元の注釈と置き換える。空にしたら注釈ごと消す
