@@ -21,7 +21,7 @@ struct ImageEditCanvas: View {
     let source: ImageEditSource
     let content: ImageEditContent
     let draft: ImageEdit?
-    let textAnchor: CGPoint?
+    let textEntry: ImageTextEntry?
     @Binding var text: String
     let textColor: StrokeColor
     /// 書き込む文字の大きさ（画像ピクセル）。入力欄も確定後と同じ大きさで出す
@@ -30,8 +30,6 @@ struct ImageEditCanvas: View {
     let startsOnImageOnly: Bool
     let onDragChanged: (CGPoint) -> Void
     let onDragEnded: () -> Void
-
-    @FocusState private var textFocused: Bool
 
     var body: some View {
         GeometryReader { geometry in
@@ -45,16 +43,17 @@ struct ImageEditCanvas: View {
                 .contentShape(Rectangle())
                 .gesture(dragGesture(fit: fit, cropRect: cropRect))
 
-                if let textAnchor {
+                if let textEntry {
                     textField(
                         at: ImageEditRules.canvasPoint(
-                            fromImage: textAnchor,
+                            fromImage: textEntry.origin,
                             fit: fit,
                             cropRect: cropRect
                         ),
                         scale: fit.scale,
                         in: geometry.size
                     )
+                    .id(textEntry.id)
                 }
             }
         }
@@ -86,41 +85,32 @@ struct ImageEditCanvas: View {
 
     // MARK: - 文字の入力欄
 
-    /// 押した位置に出す入力欄。確定後と同じ書体・大きさ・色で、同じ位置（文字の左上）に出す。
-    ///
-    /// 欄の幅は打った文字に合わせて伸ばす。見えない `Text` で幅を測り、その上に
-    /// 入力欄を重ねる（入力欄だけでは横幅いっぱいに広がってしまう）
+    /// 押した位置に出す入力欄。確定後と同じ書体・大きさ・色・行送りで、同じ位置に出す。
+    /// 欄の大きさは打った文字に合わせ、右と下へ伸ばす
     private func textField(at point: CGPoint, scale: CGFloat, in canvasSize: CGSize) -> some View {
         let fontSize = max(textFontSize / scale, 1)
-        let font = ImageTextStyle.swiftUIFont(size: fontSize)
-        let availableWidth = max(canvasSize.width - point.x, Self.minTextFieldWidth)
+        let fieldSize = textFieldSize(at: point, fontSize: fontSize, in: canvasSize)
         // 欄の下に案内を置く余地が無いときは、欄の上へ回す
-        let estimatedHeight = fontSize * 1.3
-        let hintAbove = point.y + estimatedHeight + Self.keyHintGap + Self.keyHintHeight > canvasSize.height
+        let hintAbove = point.y + fieldSize.height + Self.keyHintGap + Self.keyHintHeight > canvasSize.height
         let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
 
-        let field = Text(text.isEmpty ? Self.placeholder : text)
-            .font(font)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.trailing, fontSize * Self.caretRoomRatio)
-            .frame(maxWidth: availableWidth, alignment: .leading)
-            .hidden()
-            .overlay(alignment: .leading) {
-                TextField(Self.placeholder, text: $text)
-                    .textFieldStyle(.plain)
-                    .font(font)
-                    .foregroundStyle(textColor.swiftUIColor)
-                    .focused($textFocused)
-            }
-            // 地は付けない（確定後と同じ見え方にする）。入力中であることは破線の枠で示す
-            .overlay(
-                shape.inset(by: -3)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-            )
+        let field = ImageTextInput(
+            text: $text,
+            placeholder: Self.placeholder,
+            fontSize: fontSize,
+            color: textColor
+        )
+        .frame(width: fieldSize.width, height: fieldSize.height)
+        // 地は付けない（確定後と同じ見え方にする）。入力中であることは破線の枠で示す
+        .overlay(
+            shape.inset(by: -3)
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                .allowsHitTesting(false)
+        )
 
         let hint = InlineKeyHint(items: [
             KeyHintItem(key: "↩", label: "確定"),
+            KeyHintItem(key: "⇧↩", label: "改行"),
             KeyHintItem(key: "esc", label: "取り消す"),
         ])
         .padding(.horizontal, 7)
@@ -137,19 +127,24 @@ struct ImageEditCanvas: View {
                     // 先に書き換えた側の値が返り、ずらした分が打ち消されて案内が欄に被る
                     .alignmentGuide(.top) { $0.height + Self.keyHintGap }
                     .alignmentGuide(.bottom) { _ in -Self.keyHintGap }
+                    // 右端に近いときは、はみ出す分だけ左へ寄せる
+                    .alignmentGuide(.leading) { max(0, point.x + $0.width - canvasSize.width) }
                     .allowsHitTesting(false)
             }
             .offset(x: point.x, y: point.y)
-            .onAppear { focusSoon() }
-        // 入力欄を出したまま別の場所を押すと、同じビューが使い回されて
-        // onAppear が再発火しない。位置の変化を見てフォーカスし直す
-        .onChange(of: point) { focusSoon() }
     }
 
-    private func focusSoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            textFocused = true
-        }
+    /// 入力欄の大きさ。キャンバスの右端と下端で頭打ちにし、超えた分は欄の中で送る
+    private func textFieldSize(at point: CGPoint, fontSize: CGFloat, in canvasSize: CGSize) -> CGSize {
+        let content = ImageTextStyle.size(of: text.isEmpty ? Self.placeholder : text, fontSize: fontSize)
+        let available = CGSize(
+            width: max(canvasSize.width - point.x, Self.minTextFieldWidth),
+            height: max(canvasSize.height - point.y, ImageEditRules.textLineHeight(fontSize: fontSize))
+        )
+        return CGSize(
+            width: min(content.width + fontSize * Self.caretRoomRatio, available.width),
+            height: min(content.height, available.height)
+        )
     }
 
     // MARK: - 描画
@@ -302,15 +297,16 @@ struct ImageEditCanvas: View {
             guard let anchor = stroke.points.first else { return }
             let body = ImageEditRules.sanitizedText(stroke.text)
             guard !body.isEmpty else { return }
-            let fontSize = stroke.fontSize / fit.scale
-            let resolved = context.resolve(
-                Text(body)
-                    .font(ImageTextStyle.swiftUIFont(size: fontSize))
-                    .foregroundStyle(color)
-            )
-            // 起点は文字の左上。保存側も同じ位置にベースラインを置く
-            let measured = resolved.measure(in: CGSize(width: 10_000, height: 10_000))
-            context.draw(resolved, in: CGRect(origin: toCanvas(anchor), size: measured))
+            // 起点は文字の左上。行送りとベースラインが保存側とずれないよう、同じ関数で描く
+            context.withCGContext { cgContext in
+                ImageTextStyle.draw(
+                    body,
+                    at: toCanvas(anchor),
+                    fontSize: stroke.fontSize / fit.scale,
+                    color: stroke.color,
+                    in: cgContext
+                )
+            }
 
         case .crop:
             break

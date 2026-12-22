@@ -4,6 +4,15 @@ import Foundation
 import ImageIO
 import PasteCore
 
+/// 文字の入力 1 回分。打っている中身は `ImageEditorModel.imageText` が持つ
+struct ImageTextEntry: Equatable, Identifiable {
+    /// 入力欄を使い回すかどうかを、位置ではなくこれで決める。
+    /// 別の場所を押して入力を始め直したら、変換や取り消しの履歴ごと新しい欄に替える
+    let id = UUID()
+    /// 文字の左上（画像座標）
+    let origin: CGPoint
+}
+
 /// 画像編集（⌘E）の状態と操作。
 ///
 /// パネルの ViewModel（`PanelViewModel`）から切り出したもの。編集の開始・保存・中止に伴う
@@ -120,8 +129,8 @@ final class ImageEditorModel: ObservableObject {
     var imageContent: ImageEditContent { imageHistory.current }
     /// ドラッグ中の操作。離すまで編集内容には入れない
     @Published private(set) var imageDraft: ImageEdit?
-    /// 文字を書き込む位置（画像座標）。nil なら入力していない
-    @Published private(set) var imageTextAnchor: CGPoint?
+    /// 入力中の文字。nil なら入力していない
+    @Published private(set) var imageTextEntry: ImageTextEntry?
     @Published var imageText = ""
     @Published private(set) var imageEditError: String?
 
@@ -137,7 +146,7 @@ final class ImageEditorModel: ObservableObject {
     /// 画像を編集中か（読み込み中を含む）
     var isEditing: Bool { editingImageItem != nil }
     /// 文字の入力欄を出しているか。キー入力を入力欄へ通すかの判定に使う
-    var isTypingImageText: Bool { imageTextAnchor != nil }
+    var isTypingImageText: Bool { imageTextEntry != nil }
 
     /// 画像の編集を始める。編集できない画像なら何もせず false を返す
     func begin(_ item: ClipboardItem) -> Bool {
@@ -203,7 +212,11 @@ final class ImageEditorModel: ObservableObject {
             guard let point = imageDraftPoints.last else { return }
             // 入力欄を出したまま別の場所を押したときは、前の入力を先に書き込む
             commitImageText()
-            imageTextAnchor = point
+            imageTextEntry = ImageTextEntry(origin: ImageEditRules.textOrigin(
+                forPressedPoint: point,
+                fontSize: imageTextSize,
+                in: ImageEditRules.cropRect(in: imageContent, imageSize: source.size)
+            ))
             return
         }
 
@@ -216,13 +229,13 @@ final class ImageEditorModel: ObservableObject {
     /// 入力中の文字を書き込みとして確定する。空なら何も残さない。
     /// どの経路を通っても、呼んだあとは入力欄が閉じて空になる
     func commitImageText() {
-        guard let anchor = imageTextAnchor, let source = editingImage else {
+        guard let entry = imageTextEntry, let source = editingImage else {
             cancelImageText()
             return
         }
         let stroke = ImageStroke(
             tool: .text,
-            points: [anchor],
+            points: [entry.origin],
             lineWidth: lineWidth(for: .text, imageSize: source.size),
             color: imageColor,
             text: ImageEditRules.sanitizedText(imageText),
@@ -236,7 +249,7 @@ final class ImageEditorModel: ObservableObject {
     }
 
     func cancelImageText() {
-        imageTextAnchor = nil
+        imageTextEntry = nil
         imageText = ""
     }
 
@@ -369,7 +382,7 @@ final class ImageEditorModel: ObservableObject {
         imageHistory = ImageEditHistory()
         imageDraft = nil
         imageDraftPoints = []
-        imageTextAnchor = nil
+        imageTextEntry = nil
         imageText = ""
         isEditingImageTextSize = false
         isEditingImageWidth = false
