@@ -17,26 +17,30 @@ struct KeycapView: View {
 
     /// コマンドパレットの中では、地に対して比を確かめた色に替える（下端バーと設定画面は従来どおり）
     @Environment(\.paletteColors) private var palette
+    /// パレットの大きさの倍率。渡された `fontSize` に掛ける（パレットの外では 1）
+    @Environment(\.paletteScale) private var scale
+
+    private var scaledFontSize: Double { fontSize * scale }
 
     var body: some View {
         if isFramed {
             framed
         } else {
             Text(key)
-                .font(.system(size: fontSize, weight: .medium, design: .monospaced))
+                .font(.system(size: scaledFontSize, weight: .medium, design: .monospaced))
                 .foregroundStyle(color.map { AnyShapeStyle($0) }
                                  ?? paletteStyle(palette?.secondaryText, else: .secondary))
         }
     }
 
     private var framed: some View {
-        let shape = RoundedRectangle(cornerRadius: fontSize * 0.42, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: scaledFontSize * 0.42, style: .continuous)
         return Text(key)
-            .font(.system(size: fontSize, weight: .semibold))
+            .font(.system(size: scaledFontSize, weight: .semibold))
             .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary.opacity(0.8)))
-            .padding(.horizontal, fontSize * 0.58)
-            .padding(.vertical, fontSize * 0.25)
-            .frame(minWidth: minWidth)
+            .padding(.horizontal, scaledFontSize * 0.58)
+            .padding(.vertical, scaledFontSize * 0.25)
+            .frame(minWidth: minWidth * scale)
             .background(shape.fill(palette?.keycapFill ?? Color.primary.opacity(0.09)))
             .overlay(shape.stroke(palette?.keycapStroke ?? Color.primary.opacity(0.14), lineWidth: 1))
     }

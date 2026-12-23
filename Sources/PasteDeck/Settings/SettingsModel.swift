@@ -31,6 +31,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var launchesAtLogin = false
     @Published private(set) var panelStyle = PanelStyle.bottomBar
     @Published private(set) var palettePlacement = PalettePlacementPreferences.defaultPlacement
+    @Published private(set) var paletteSize = PaletteSizePreferences.defaultSize
     @Published private(set) var isHoldSelectEnabled = true
     @Published private(set) var isDoubleCopyEditEnabled = false
     @Published private(set) var outputFormat = OutputFormat.text
@@ -81,6 +82,7 @@ final class SettingsModel: ObservableObject {
         launchesAtLogin = SMAppService.mainApp.status == .enabled
         panelStyle = PanelStylePreferences.load()
         palettePlacement = PalettePlacementPreferences.load()
+        paletteSize = PaletteSizePreferences.load()
         isHoldSelectEnabled = QuickPastePreferences.loadHoldSelectEnabled()
         isDoubleCopyEditEnabled = QuickPastePreferences.loadDoubleCopyEditEnabled()
         outputFormat = OCRPreferences.loadOutputFormat()
@@ -155,6 +157,12 @@ final class SettingsModel: ObservableObject {
     /// 次にパネルを開くときから効く（`PanelController.show()` が開くたびに設定を読む）
     func setPalettePlacement(_ placement: PalettePlacement) {
         PalettePlacementPreferences.save(placement)
+        reload()
+    }
+
+    /// 次にパネルを開くときから効く（`PanelController.showPalette()` が開くたびに設定を読む）
+    func setPaletteSize(_ size: PaletteSize) {
+        PaletteSizePreferences.save(size)
         reload()
     }
 

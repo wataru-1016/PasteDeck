@@ -12,6 +12,7 @@ struct QuickPreviewOverlay: View {
     @ObservedObject var viewModel: PanelViewModel
 
     @StateObject private var loader = ItemPreviewLoader()
+    @Environment(\.paletteScale) private var scale
 
     private var canEdit: Bool { ItemPreviewMeta.canEdit(item) }
 
@@ -30,8 +31,8 @@ struct QuickPreviewOverlay: View {
     }
 
     private var previewCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return VStack(alignment: .leading, spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12 * scale) {
             header
             Divider().opacity(0.5)
             ItemPreviewBody(item: item, loader: loader, layout: .full)
@@ -39,27 +40,27 @@ struct QuickPreviewOverlay: View {
             Divider().opacity(0.5)
             footer
         }
-        .padding(18)
-        .frame(maxWidth: 960, maxHeight: .infinity)
+        .padding(18 * scale)
+        .frame(maxWidth: 960 * scale, maxHeight: .infinity)
         .background(shape.fill(Color(nsColor: .windowBackgroundColor)))
         .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
-        .padding(.horizontal, 28)
-        .padding(.vertical, 18)
+        .padding(.horizontal, 28 * scale)
+        .padding(.vertical, 18 * scale)
     }
 
     // MARK: - ヘッダー
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 10 * scale) {
             Image(nsImage: AppIconProvider.icon(forBundleID: item.sourceAppBundleID))
                 .resizable()
-                .frame(width: 22, height: 22)
+                .frame(width: 22 * scale, height: 22 * scale)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2 * scale) {
+                HStack(spacing: 8 * scale) {
                     Text(item.sourceAppName ?? "不明なアプリ")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14 * scale, weight: .semibold))
                         .lineLimit(1)
 
                     ItemKindBadge(kind: item.kind)
@@ -70,40 +71,40 @@ struct QuickPreviewOverlay: View {
                 }
 
                 Text(ItemPreviewMeta.summary(for: item))
-                    .font(.caption)
+                    .font(.caption(scale: scale))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 12 * scale)
 
             if let index = viewModel.selectedIndex {
-                HStack(spacing: 6) {
+                HStack(spacing: 6 * scale) {
                     Button {
                         viewModel.moveSelection(-1)
                     } label: {
                         Image(systemName: previousSymbolName)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 11 * scale, weight: .semibold))
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .scaledControl(.small, scale: scale)
                     .disabled(index <= 0)
                     .help("前の項目（\(viewModel.panelStyle.previousKeyLabel)）")
 
                     Text("\(index + 1) / \(viewModel.visible.count)")
-                        .font(.caption.weight(.medium))
+                        .font(.caption(scale: scale).weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .frame(minWidth: 48)
+                        .frame(minWidth: 48 * scale)
 
                     Button {
                         viewModel.moveSelection(1)
                     } label: {
                         Image(systemName: nextSymbolName)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 11 * scale, weight: .semibold))
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .scaledControl(.small, scale: scale)
                     .disabled(index >= viewModel.visible.count - 1)
                     .help("次の項目（\(viewModel.panelStyle.nextKeyLabel)）")
                 }
@@ -116,17 +117,17 @@ struct QuickPreviewOverlay: View {
                     .foregroundStyle(item.isPinned ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
+            .scaledControl(.small, scale: scale)
             .help(item.isPinned ? "ピンを外す（⌘P）" : "ピン留め（⌘P）")
 
             Button {
                 viewModel.endPreview()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11 * scale, weight: .semibold))
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
+            .scaledControl(.small, scale: scale)
             .help("閉じる（Space / esc）")
         }
     }
@@ -134,13 +135,13 @@ struct QuickPreviewOverlay: View {
     // MARK: - フッター
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 12 * scale) {
             Text(viewModel.actionFeedback ?? footerHints)
-                .font(.caption)
+                .font(.caption(scale: scale))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 12 * scale)
 
             Button("閉じる") {
                 viewModel.endPreview()
@@ -160,6 +161,7 @@ struct QuickPreviewOverlay: View {
             }
             .buttonStyle(.borderedProminent)
         }
+        .scaledControl(scale: scale)
     }
 
     /// 前後の項目へ移るボタンの矢印。並びの向き（横か縦か）に合わせる

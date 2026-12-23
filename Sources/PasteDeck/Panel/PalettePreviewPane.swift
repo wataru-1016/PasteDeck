@@ -26,6 +26,7 @@ struct PalettePreviewPane: View {
     @ObservedObject var viewModel: PanelViewModel
 
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     @StateObject private var loader = ItemPreviewLoader(
         maxImagePixelSize: PalettePreviewPane.maxImagePixelSize
@@ -41,12 +42,12 @@ struct PalettePreviewPane: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10 * scale) {
             header
             ItemPreviewBody(item: item, loader: loader, layout: .pane)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(14)
+        .padding(14 * scale)
         // id が替わると前の待ちは取り消される。表示されたときにも 1 回走る
         .task(id: loadKey) {
             // 待つ間に前の項目の本文が残らないよう、先に空にする
@@ -60,15 +61,15 @@ struct PalettePreviewPane: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 8 * scale) {
             Image(nsImage: AppIconProvider.icon(forBundleID: item.sourceAppBundleID))
                 .resizable()
-                .frame(width: 20, height: 20)
+                .frame(width: 20 * scale, height: 20 * scale)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2 * scale) {
+                HStack(spacing: 6 * scale) {
                     Text(item.sourceAppName ?? "不明なアプリ")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13 * scale, weight: .semibold))
                         .lineLimit(1)
                     ItemKindBadge(kind: item.kind)
                     if item.kind == .text, loader.hasDecoration {
@@ -76,21 +77,21 @@ struct PalettePreviewPane: View {
                     }
                 }
                 Text(ItemPreviewMeta.summary(for: item))
-                    .font(.caption)
+                    .font(.caption(scale: scale))
                     .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
                     .lineLimit(1)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * scale)
 
             Button {
                 viewModel.beginPreview(item)
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11 * scale, weight: .semibold))
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
+            .scaledControl(.small, scale: scale)
             .help("拡大プレビュー（Space / ⌘Y）")
         }
     }

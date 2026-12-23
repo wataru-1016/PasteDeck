@@ -26,6 +26,8 @@ final class PanelViewModel: ObservableObject {
     /// いま表示しているスタイル。開いている間に切り替わると配置と中身が食い違うため、
     /// `PanelController` が開く直前にだけ更新する
     @Published private(set) var panelStyle: PanelStyle = .bottomBar
+    /// コマンドパレットとコンパクトパレットの文字と余白に掛ける倍率。下端バーでは使わない
+    @Published private(set) var paletteScale: CGFloat = 1
     /// パネルを開くたびに増える。閉じている間もビューは残るため、同じ項目を選んだまま
     /// 開き直しても内容（ファイルが残っているかなど）を確かめ直すきっかけに使う
     @Published private(set) var showToken = 0
@@ -140,6 +142,11 @@ final class PanelViewModel: ObservableObject {
     func setPanelStyle(_ style: PanelStyle) {
         guard panelStyle != style else { return }
         panelStyle = style
+    }
+
+    func setPaletteScale(_ scale: CGFloat) {
+        guard paletteScale != scale else { return }
+        paletteScale = scale
     }
 
     func panelWillShow() {

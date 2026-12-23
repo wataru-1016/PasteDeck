@@ -115,6 +115,7 @@ struct ItemPreviewBody: View {
     @ObservedObject var loader: ItemPreviewLoader
     let layout: Layout
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     /// 本文を囲むカードの面と枠。パレットの右ペインでは地に合わせた色にする
     private var cardFill: Color { palette?.cardFill ?? Color.primary.opacity(0.04) }
@@ -145,8 +146,8 @@ struct ItemPreviewBody: View {
     // MARK: - テキスト
 
     private var textBody: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(alignment: .leading, spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8 * scale) {
             // 右ペインは ↑ ↓ で選び直すたびに読み直すため、読み込み中の表示に切り替えると
             // ちらつく。全文が届くまでは一覧が持っている先頭部分（preview）を出しておく
             if layout == .full && loader.isLoading && loader.loadedText == nil {
@@ -155,22 +156,22 @@ struct ItemPreviewBody: View {
             } else {
                 ScrollView {
                     Text(loader.loadedText ?? item.preview)
-                        .font(.system(size: 13))
+                        .font(.system(size: 13 * scale))
                         .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary))
                         .selectableText(isSelectable)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .padding(14)
+                        .padding(14 * scale)
                 }
                 .background(shape.fill(cardFill))
                 .overlay(shape.stroke(cardStroke, lineWidth: 1))
             }
 
             if loader.isTextTruncated {
-                HStack(spacing: 6) {
+                HStack(spacing: 6 * scale) {
                     Image(systemName: "info.circle")
                     Text(truncationMessage)
                 }
-                .font(.caption)
+                .font(.caption(scale: scale))
                 .foregroundStyle(secondaryStyle)
                 .lineLimit(2)
             }
@@ -186,15 +187,15 @@ struct ItemPreviewBody: View {
     private var linkBody: some View {
         let urlString = (loader.loadedText ?? item.preview).trimmingCharacters(in: .whitespacesAndNewlines)
         let targetURL = URL(string: urlString)
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+        return VStack(alignment: .leading, spacing: 14 * scale) {
+            HStack(spacing: 10 * scale) {
                 Image(systemName: "link")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.system(size: 20 * scale, weight: .medium))
                     .foregroundStyle(linkTint)
                 if let host = targetURL?.host {
                     Text(host)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 16 * scale, weight: .semibold))
                         .lineLimit(layout == .full ? nil : 1)
                         .selectableText(isSelectable)
                 }
@@ -206,16 +207,17 @@ struct ItemPreviewBody: View {
                         Label("ブラウザで開く", systemImage: "safari")
                     }
                     .buttonStyle(.bordered)
+                    .scaledControl(scale: scale)
                 }
             }
 
             ScrollView {
                 Text(urlString)
-                    .font(.system(size: 13, design: .monospaced))
+                    .font(.system(size: 13 * scale, design: .monospaced))
                     .foregroundStyle(linkTint)
                     .selectableText(isSelectable)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(14)
+                    .padding(14 * scale)
             }
             .background(shape.fill(cardFill))
             .overlay(shape.stroke(cardStroke, lineWidth: 1))
@@ -225,20 +227,20 @@ struct ItemPreviewBody: View {
     // MARK: - 画像
 
     private var imageBody: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(alignment: .leading, spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+        return VStack(alignment: .leading, spacing: 10 * scale) {
             ZStack {
                 shape.fill(cardFill)
                 if let loadedImage = loader.loadedImage {
                     Image(nsImage: loadedImage)
                         .resizable()
                         .scaledToFit()
-                        .padding(10)
+                        .padding(10 * scale)
                 } else if loader.isLoading {
                     ProgressView()
                 } else {
                     Image(systemName: "photo")
-                        .font(.system(size: 32))
+                        .font(.system(size: 32 * scale))
                         .foregroundStyle(paletteStyle(palette?.secondaryText, else: .quaternary))
                 }
             }
@@ -247,28 +249,28 @@ struct ItemPreviewBody: View {
             .overlay(shape.stroke(cardStroke, lineWidth: 1))
 
             if let ocrText = item.ocrText, !ocrText.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 6 * scale) {
                     Label("画像内の文字（検索対象）", systemImage: "text.viewfinder")
-                        .font(.caption.weight(.medium))
+                        .font(.caption(scale: scale).weight(.medium))
                         .foregroundStyle(secondaryStyle)
                     ScrollView {
                         Text(ocrText)
-                            .font(.system(size: 12))
+                            .font(.system(size: 12 * scale))
                             .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary))
                             .selectableText(isSelectable)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .padding(10)
+                            .padding(10 * scale)
                     }
-                    .frame(maxHeight: layout == .full ? 110 : 80)
+                    .frame(maxHeight: (layout == .full ? 110 : 80) * scale)
                     .background(shape.fill(cardFill))
                     .overlay(shape.stroke(cardStroke, lineWidth: 1))
                 }
             } else if item.ocrText == nil {
-                HStack(spacing: 6) {
+                HStack(spacing: 6 * scale) {
                     ProgressView()
                         .controlSize(.mini)
                     Text("文字を読み取り中…")
-                        .font(.caption)
+                        .font(.caption(scale: scale))
                         .foregroundStyle(paletteStyle(palette?.secondaryText, else: .tertiary))
                 }
             }
@@ -281,18 +283,18 @@ struct ItemPreviewBody: View {
     private var fileListBody: some View {
         switch layout {
         case .full:
-            HStack(spacing: 16) {
+            HStack(spacing: 16 * scale) {
                 fileThumbnail
-                    .frame(width: 240)
+                    .frame(width: 240 * scale)
                     .frame(maxHeight: .infinity)
                 fileRows
             }
         case .pane:
             // 右ペインは横幅が足りないため、サムネイルを上に置いて縦に並べる
-            VStack(spacing: 12) {
+            VStack(spacing: 12 * scale) {
                 fileThumbnail
                     .frame(maxWidth: .infinity)
-                    .frame(height: 150)
+                    .frame(height: 150 * scale)
                 fileRows
             }
         }
@@ -300,7 +302,7 @@ struct ItemPreviewBody: View {
 
     @ViewBuilder
     private var fileThumbnail: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
         if let firstURL = Self.fileURLs(of: item).first {
             PreviewFileThumbnailView(
                 url: firstURL,
@@ -313,42 +315,42 @@ struct ItemPreviewBody: View {
 
     private var fileRows: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: 8 * scale) {
                 ForEach(Array(Self.fileURLs(of: item).enumerated()), id: \.offset) { _, url in
                     fileRow(url)
                 }
             }
-            .padding(2)
+            .padding(2 * scale)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func fileRow(_ url: URL) -> some View {
         let exists = loader.fileExistence[url.absoluteString]
-        return HStack(alignment: .top, spacing: 10) {
+        return HStack(alignment: .top, spacing: 10 * scale) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                 .resizable()
-                .frame(width: 28, height: 28)
+                .frame(width: 28 * scale, height: 28 * scale)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2 * scale) {
+                HStack(spacing: 6 * scale) {
                     Text(url.lastPathComponent)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13 * scale, weight: .medium))
                         .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary))
                         .lineLimit(layout == .full ? nil : 1)
                         .selectableText(isSelectable)
                     if exists == false {
                         Text("見つかりません")
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
+                            .font(.caption2(scale: scale).weight(.medium))
+                            .padding(.horizontal, 6 * scale)
+                            .padding(.vertical, 1 * scale)
                             .background(Capsule().fill(warningTint.opacity(0.16)))
                             .foregroundStyle(warningTint)
                             .fixedSize()
                     }
                 }
                 Text(url.deletingLastPathComponent().path)
-                    .font(.caption2)
+                    .font(.caption2(scale: scale))
                     .foregroundStyle(secondaryStyle)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -356,9 +358,9 @@ struct ItemPreviewBody: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(8)
+        .padding(8 * scale)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 8 * scale, style: .continuous)
                 .fill(cardFill)
         )
     }
@@ -368,13 +370,14 @@ struct ItemPreviewBody: View {
 struct ItemKindBadge: View {
     let kind: ItemKind
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         let tint = palette?.tint(for: kind) ?? kind.tint
         return Label(kind.label, systemImage: kind.symbolName)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
+            .font(.caption2(scale: scale).weight(.semibold))
+            .padding(.horizontal, 7 * scale)
+            .padding(.vertical, 2 * scale)
             .background(Capsule().fill(tint.opacity(palette?.kindBadgeFillOpacity ?? 0.14)))
             .foregroundStyle(tint)
             .fixedSize()
@@ -384,12 +387,13 @@ struct ItemKindBadge: View {
 /// 「書式付き」の札。保存すると書式が消える項目かどうかを先に知らせる
 struct DecorationBadge: View {
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         Text("書式付き")
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .font(.caption2(scale: scale).weight(.medium))
+            .padding(.horizontal, 6 * scale)
+            .padding(.vertical, 2 * scale)
             .background(Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.08)))
             .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
             .fixedSize()
@@ -451,6 +455,7 @@ private struct PreviewFileThumbnailView: View {
     let url: URL
     let cacheKey: String
 
+    @Environment(\.paletteScale) private var scale
     @StateWrapper private var thumbnail: NSImage?
     @StateWrapper private var loadedKey: String?
 
@@ -462,12 +467,12 @@ private struct PreviewFileThumbnailView: View {
                     Image(nsImage: thumbnail)
                         .resizable()
                         .scaledToFit()
-                        .padding(10)
+                        .padding(10 * scale)
                 } else {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 64, height: 64)
+                        .frame(width: 64 * scale, height: 64 * scale)
                 }
             }
             .onAppear { loadThumbnail() }

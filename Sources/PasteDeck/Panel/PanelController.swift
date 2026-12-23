@@ -277,19 +277,26 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// コンパクトパレットも同じ開き方で、枠だけが小さい
     /// `anchor` があるとき（「パレットの位置」で「カーソル位置」を選んでいるとき）は、そこを起点に置く
     private func showPalette(in visibleFrame: NSRect, anchor: NSRect?) {
+        let scale = PanelLayout.paletteScale(for: PaletteSizePreferences.load(), in: visibleFrame)
+        viewModel.setPaletteScale(scale)
+
         let frame: NSRect
         if let anchor {
             if activeStyle.expandsForOverlays {
-                frame = PanelLayout.compactPaletteFrame(anchoredTo: anchor, in: visibleFrame)
-                paletteExpandedFrame = PanelLayout.paletteExpandedFrame(around: frame, in: visibleFrame)
+                frame = PanelLayout.compactPaletteFrame(anchoredTo: anchor, in: visibleFrame, scale: scale)
+                paletteExpandedFrame = PanelLayout.paletteExpandedFrame(
+                    around: frame,
+                    in: visibleFrame,
+                    scale: scale
+                )
             } else {
-                frame = PanelLayout.paletteFrame(anchoredTo: anchor, in: visibleFrame)
+                frame = PanelLayout.paletteFrame(anchoredTo: anchor, in: visibleFrame, scale: scale)
                 paletteExpandedFrame = frame
             }
         } else {
-            paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame)
+            paletteExpandedFrame = PanelLayout.paletteFrame(in: visibleFrame, scale: scale)
             frame = activeStyle.expandsForOverlays
-                ? PanelLayout.compactPaletteFrame(in: visibleFrame)
+                ? PanelLayout.compactPaletteFrame(in: visibleFrame, scale: scale)
                 : paletteExpandedFrame
         }
         paletteBaseFrame = frame
@@ -565,7 +572,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .imageEditing(let imageSize):
             // 340pt のままではキャンバスが小さすぎて塗る場所を狙えない。
             // 幅は画面いっぱいで変わらないので、画像に合わせるのは高さだけ
-            return PanelLayout.imageEditingSize(forImageSize: imageSize, in: visibleFrame, margin: 0).height
+            return PanelLayout.imageEditingSize(
+                forImageSize: imageSize,
+                in: visibleFrame,
+                margin: 0,
+                scale: 1
+            ).height
         }
     }
 
@@ -618,7 +630,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             target = PanelLayout.paletteEditingFrame(
                 forImageSize: imageSize,
                 around: paletteBaseFrame,
-                in: screen.visibleFrame
+                in: screen.visibleFrame,
+                scale: viewModel.paletteScale
             )
         case .preview, .textEditing:
             target = activeStyle.expandsForOverlays ? paletteExpandedFrame : paletteBaseFrame
