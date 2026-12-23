@@ -14,28 +14,29 @@ struct PanelSearchField: View {
     /// nil なら与えられた幅いっぱいに広げる
     let width: CGFloat?
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 6 * scale) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12 * scale, weight: .medium))
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
             TextField("検索…", text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(.system(size: 13 * scale))
                 .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary))
                 .focused(focus)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(width: width)
+        .padding(.horizontal, 10 * scale)
+        .padding(.vertical, 6 * scale)
+        .frame(width: width.map { $0 * scale })
         .frame(maxWidth: width == nil ? .infinity : nil)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 9 * scale, style: .continuous)
                 .fill(palette?.searchFill ?? Color.primary.opacity(0.06))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 9 * scale, style: .continuous)
                 .stroke(strokeColor, lineWidth: 1)
         )
     }
@@ -54,16 +55,17 @@ struct KindFilterBar: View {
     /// （押せないキーの表示に枠を付けると、隣のチップより目立ってボタンに見える）
     var showsKeyHint = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
-        HStack(spacing: 7) {
-            HStack(spacing: 2) {
+        HStack(spacing: 7 * scale) {
+            HStack(spacing: 2 * scale) {
                 kindChip(kind: nil, title: "すべて", tint: palette?.accent ?? .accentColor)
                 ForEach(ItemKind.allCases, id: \.self) { kind in
                     kindChip(kind: kind, title: kind.label, tint: palette?.tint(for: kind) ?? kind.tint)
                 }
             }
-            .padding(2)
+            .padding(2 * scale)
             .background(
                 Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06))
             )
@@ -81,9 +83,9 @@ struct KindFilterBar: View {
             viewModel.selectKindFilter(kind)
         } label: {
             Text(title)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
+                .font(.caption(scale: scale).weight(.medium))
+                .padding(.horizontal, 9 * scale)
+                .padding(.vertical, 4 * scale)
                 .background(
                     Capsule().fill(isSelected ? tint : Color.clear)
                 )
@@ -102,12 +104,13 @@ struct PinnedFilterChip: View {
     /// 切り替えのキー（⇧⌘P）を、チップの中に薄い文字で添えるか
     var showsKeyHint = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         Button {
             viewModel.pinnedOnly.toggle()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 6 * scale) {
             // アイコンと文字を HStack の要素として並べ、隣のキー表示と同じく縦の中央で揃える。
             // Label にすると、アイコンと文字の組が文字の基準線で揃うため、文字が中央より下に寄る。
             // シークレットモードのチップと同じ組み方にする
@@ -126,9 +129,9 @@ struct PinnedFilterChip: View {
                 .accessibilityHidden(true)
             }
             }
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .font(.caption(scale: scale).weight(.medium))
+                .padding(.horizontal, 10 * scale)
+                .padding(.vertical, 5 * scale)
                 .background(
                     Capsule().fill(viewModel.pinnedOnly
                                    ? (palette?.accent ?? Color.accentColor)
@@ -155,14 +158,15 @@ struct TemporaryModeChip: View {
     /// 切り替えのキーを、チップの中に薄い文字で添えるか
     var showsKeyHint = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         let isOn = viewModel.isTemporaryMode
         return Button {
             viewModel.toggleTemporaryMode()
         } label: {
-            HStack(spacing: 6) {
-                SecretModeIcon(size: 12)
+            HStack(spacing: 6 * scale) {
+                SecretModeIcon(size: 12 * scale)
                 if showsTitle {
                     Text("シークレット")
                 }
@@ -177,9 +181,9 @@ struct TemporaryModeChip: View {
                     )
                 }
             }
-                .font(.caption.weight(isOn ? .semibold : .medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .font(.caption(scale: scale).weight(isOn ? .semibold : .medium))
+                .padding(.horizontal, 10 * scale)
+                .padding(.vertical, 5 * scale)
                 .background(
                     Capsule().fill(isOn
                                    ? (palette?.temporaryModeText ?? Color.purple)
@@ -202,10 +206,11 @@ struct TemporaryModeChip: View {
 struct VisibleCountLabel: View {
     @ObservedObject var viewModel: PanelViewModel
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         Text("\(viewModel.visible.count) 件")
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 13 * scale, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
             .fixedSize()
@@ -221,30 +226,31 @@ struct TemporaryModeBanner: View {
     /// 「通常履歴に戻す」ボタンを潰さない（ほかの表示は幅が足りているため、従来の文と並べ方のまま）
     var isCompact = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
-        HStack(spacing: 8) {
-            SecretModeIcon(size: 12)
+        HStack(spacing: 8 * scale) {
+            SecretModeIcon(size: 12 * scale)
             Text(isCompact
                  ? "シークレットモード中（終了時に破棄）"
                  : "シークレットモード中 — 普段の履歴は隠されています（終了時にシークレット履歴を破棄）")
-                .font(.caption.weight(.medium))
+                .font(.caption(scale: scale).weight(.medium))
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * scale)
             Button("通常履歴に戻す") {
                 viewModel.toggleTemporaryMode()
             }
             .buttonStyle(.plain)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .font(.caption(scale: scale).weight(.semibold))
+            .padding(.horizontal, 8 * scale)
+            .padding(.vertical, 2 * scale)
             .background(Capsule().fill(palette?.controlFill ?? Color.white.opacity(0.18)))
             .fixedSize(horizontal: isCompact, vertical: false)
             .layoutPriority(isCompact ? 1 : 0)
         }
         .foregroundStyle(palette?.temporaryModeText ?? Color.purple)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 20 * scale)
+        .padding(.vertical, 4 * scale)
         .background(palette?.temporaryModeFill ?? Color.purple.opacity(0.14))
     }
 }
@@ -256,6 +262,7 @@ struct SelectionStatusBar: View {
     /// 省略して「解除」ボタンを潰さない
     var isCompact = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     /// 出すべき内容があるか。ルートビューが帯ごと出し入れするのに使う
     static func isVisible(for viewModel: PanelViewModel) -> Bool {
@@ -263,7 +270,7 @@ struct SelectionStatusBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8 * scale) {
             if let feedback = viewModel.actionFeedback {
                 Text(isCompact && feedback == PanelViewModel.mixedCopyFeedback
                      ? PanelViewModel.mixedCopyFeedbackShort
@@ -274,16 +281,16 @@ struct SelectionStatusBar: View {
                      ? "\(viewModel.markedIDs.count) 件選択中（↩ 順番に貼り付け / esc 解除）"
                      : "\(viewModel.markedIDs.count) 件選択中（↩ まとめて貼り付け / ⌘C コピー / esc 解除）")
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: 4 * scale)
             Button("解除") { viewModel.clearMarks() }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: isCompact, vertical: false)
                 .layoutPriority(isCompact ? 1 : 0)
         }
-        .font(.caption)
+        .font(.caption(scale: scale))
         .lineLimit(1)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 20 * scale)
+        .padding(.vertical, 3 * scale)
         .background(palette?.selectionBarFill ?? Color.accentColor.opacity(0.10))
     }
 }
@@ -292,6 +299,7 @@ struct SelectionStatusBar: View {
 struct PanelHintBar: View {
     @ObservedObject var viewModel: PanelViewModel
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         VStack(spacing: 0) {
@@ -304,13 +312,13 @@ struct PanelHintBar: View {
                 Group {
                     if viewModel.isHoldSelecting {
                         Text("修飾キーを離して貼り付け　esc 中止")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12 * scale, weight: .medium))
                     } else {
                         KeyHintsView(alternatePaste: viewModel.alternatePaste, style: viewModel.panelStyle)
                     }
                 }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 20 * scale)
+                    .padding(.vertical, 8 * scale)
             }
         }
     }
@@ -325,6 +333,7 @@ struct PanelEmptyState: View {
     /// 中央にそろえて 2 行までに抑え、リストの高さからはみ出さないようにする
     var isCompact = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
         let message = PreviewRules.emptyStateMessage(
@@ -336,25 +345,25 @@ struct PanelEmptyState: View {
         let hasActiveFilter = viewModel.pinnedOnly || viewModel.selectedKind != nil || !viewModel.query.isEmpty
         let showsSecretModeIcon = viewModel.query.isEmpty && viewModel.isTemporaryMode
         let iconName = viewModel.query.isEmpty ? "clipboard" : "magnifyingglass"
-        return VStack(spacing: 10) {
+        return VStack(spacing: 10 * scale) {
             Group {
                 if showsSecretModeIcon {
-                    SecretModeIcon(size: 38)
+                    SecretModeIcon(size: 38 * scale)
                 } else {
                     Image(systemName: iconName)
-                        .font(.system(size: 34, weight: .light))
+                        .font(.system(size: 34 * scale, weight: .light))
                 }
             }
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: .quaternary))
             Text(message.title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14 * scale, weight: .medium))
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
                 .multilineTextAlignment(isCompact ? .center : .leading)
                 .lineLimit(isCompact ? 2 : nil)
-                .padding(.horizontal, isCompact ? 16 : 0)
+                .padding(.horizontal, isCompact ? 16 * scale : 0)
             if let subtitle = message.subtitle {
                 Text(subtitle)
-                    .font(.caption)
+                    .font(.caption(scale: scale))
                     .foregroundStyle(paletteStyle(palette?.secondaryText, else: .tertiary))
             }
             if hasActiveFilter {
@@ -364,8 +373,8 @@ struct PanelEmptyState: View {
                     viewModel.selectKindFilter(nil)
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
-                .padding(.top, 2)
+                .scaledControl(.small, scale: scale)
+                .padding(.top, 2 * scale)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -409,12 +418,13 @@ struct ItemHoverActions: View {
     let item: ClipboardItem
     @ObservedObject var viewModel: PanelViewModel
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 6 * scale) {
             Button { viewModel.copy(item) } label: {
                 Image(systemName: "doc.on.doc")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * scale, weight: .semibold))
             }
             .buttonStyle(.plain)
             .help("コピー")
@@ -423,7 +433,7 @@ struct ItemHoverActions: View {
                 viewModel.beginPreview(item)
             } label: {
                 Image(systemName: "eye")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * scale, weight: .semibold))
             }
             .buttonStyle(.plain)
             .help("プレビュー（Space / ⌘Y）")
@@ -432,7 +442,7 @@ struct ItemHoverActions: View {
                 viewModel.togglePin(item)
             } label: {
                 Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * scale, weight: .semibold))
             }
             .buttonStyle(.plain)
             .help(item.isPinned ? "ピンを外す" : "ピン留め")
@@ -441,7 +451,7 @@ struct ItemHoverActions: View {
                 viewModel.delete(item)
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * scale, weight: .semibold))
             }
             .buttonStyle(.plain)
             .help("削除")

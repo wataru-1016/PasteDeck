@@ -2,7 +2,10 @@ import AppKit
 import PasteCore
 
 /// 表示スタイルごとの窓の置き場所と、選択を動かすキーの割り当て。
-/// どれも画面の情報を受け取って結果を返すだけの計算にしてある
+/// どれも画面の情報を受け取って結果を返すだけの計算にしてある。
+///
+/// パレットの寸法の定数は標準（100%）の値。`scale` を受け取る計算は、設定の「パレットの大きさ」の
+/// 倍率を掛けて返す。中身のほうは、ビューが同じ倍率（`paletteScale`）を掛けて描く
 enum PanelLayout {
     /// コマンドパレットの基本の大きさ。左に 9 行（⌘1〜⌘9）と 1 段のキーヒントが収まり、
     /// 右のプレビューにも十分な幅が残る大きさにする
@@ -14,11 +17,13 @@ enum PanelLayout {
     static let screenMargin: CGFloat = 16
     /// 画像編集中の窓の大きさの下限。小さな画像でも、道具と設定が 1 行ずつ並び、
     /// 選びやすい広さのキャンバスが残るようにする。
-    /// 高さはコマンドパレットに揃え、⌘E を押したときに窓が縮まないようにする
-    static let minImageEditingSize = CGSize(
-        width: ImageEditorOverlay.minSingleRowWidth,
-        height: paletteSize.height
-    )
+    /// コマンドパレットの大きさも下回らず、⌘E を押したときに窓が縮まないようにする
+    static func minImageEditingSize(scale: CGFloat) -> CGSize {
+        CGSize(
+            width: max(ImageEditorOverlay.minSingleRowWidth, paletteSize.width * scale),
+            height: paletteSize.height * scale
+        )
+    }
     /// 画像編集中の窓の幅の上限。編集画面のカード（`ImageEditorOverlay` の
     /// 最大 1440pt）と、その周りの余白 20pt ずつが収まる幅にする。
     /// これより狭い画面では、画面の幅いっぱいまで使う
@@ -62,10 +67,20 @@ enum PanelLayout {
     private static let downArrowKeyCode: UInt16 = 125
     private static let upArrowKeyCode: UInt16 = 126
 
+    /// 設定の「パレットの大きさ」を、開く画面での倍率に直す
+    static func paletteScale(for size: PaletteSize, in visibleFrame: NSRect) -> CGFloat {
+        PaletteSizeRules.scale(
+            for: size,
+            paletteSize: paletteSize,
+            visibleSize: visibleFrame.size,
+            margin: screenMargin
+        )
+    }
+
     /// 開いたときのパレットの枠。マウスのある画面の `visibleFrame` の中だけに置き、
     /// 他の画面へはみ出さない
-    static func paletteFrame(in visibleFrame: NSRect) -> NSRect {
-        let size = fittedSize(paletteSize, in: visibleFrame)
+    static func paletteFrame(in visibleFrame: NSRect, scale: CGFloat) -> NSRect {
+        let size = fittedPaletteSize(in: visibleFrame, scale: scale)
         let top = visibleFrame.maxY - visibleFrame.height * paletteTopInsetRatio
         let proposed = NSRect(
             x: visibleFrame.midX - size.width / 2,
@@ -77,25 +92,28 @@ enum PanelLayout {
     }
 
     /// コンパクトパレットのリストの高さ。行の高さ・行間・余白から、`rows` 行ぶんを計算する
-    static func paletteListHeight(rows: Int) -> CGFloat {
+    static func paletteListHeight(rows: Int, scale: CGFloat) -> CGFloat {
         let count = CGFloat(max(rows, 1))
-        return count * PaletteItemRow.rowHeight
+        let standardHeight = count * PaletteItemRow.rowHeight
             + (count - 1) * paletteRowSpacing
             + paletteListPadding * 2
+        return standardHeight * scale
     }
 
     /// コンパクトパレットの窓の高さ（上部 + 区切り線 + リスト 5 行ぶん）。
     /// シークレットモードや複数選択の帯が出ている間は、帯の分だけリストが縮む（窓は伸ばさない。
     /// 帯のたびに窓を伸縮させると、拡大プレビューや編集で広げて戻す動きと競合するため）
-    static var compactPaletteHeight: CGFloat {
-        compactHeaderHeight + paletteSeparatorThickness + paletteListHeight(rows: compactListRowCount)
+    static func compactPaletteHeight(scale: CGFloat) -> CGFloat {
+        compactHeaderHeight * scale
+            + paletteSeparatorThickness
+            + paletteListHeight(rows: compactListRowCount, scale: scale)
     }
 
     /// 開いたときのコンパクトパレットの枠。上端は通常のコマンドパレットの枠とそろえる。
     /// 拡大プレビューやテキスト編集で通常の大きさへ広げても、上端が動かないようにするため
-    static func compactPaletteFrame(in visibleFrame: NSRect) -> NSRect {
-        let size = compactPaletteSize(in: visibleFrame)
-        let top = paletteFrame(in: visibleFrame).maxY
+    static func compactPaletteFrame(in visibleFrame: NSRect, scale: CGFloat) -> NSRect {
+        let size = compactPaletteSize(in: visibleFrame, scale: scale)
+        let top = paletteFrame(in: visibleFrame, scale: scale).maxY
         let proposed = NSRect(
             x: visibleFrame.midX - size.width / 2,
             y: top - size.height,
@@ -106,14 +124,22 @@ enum PanelLayout {
     }
 
     /// カーソル位置を起点にしたコンパクトパレットの枠
-    static func compactPaletteFrame(anchoredTo anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
-        anchoredFrame(size: compactPaletteSize(in: visibleFrame), anchor: anchor, in: visibleFrame)
+    static func compactPaletteFrame(
+        anchoredTo anchor: NSRect,
+        in visibleFrame: NSRect,
+        scale: CGFloat
+    ) -> NSRect {
+        anchoredFrame(size: compactPaletteSize(in: visibleFrame, scale: scale), anchor: anchor, in: visibleFrame)
     }
 
     /// カーソル位置を起点にした通常のコマンドパレットの枠。大きいので画面の端では内側へ
     /// 押し戻されるが、中央に固定するより入力位置に近く、視線の移動が小さくて済む
-    static func paletteFrame(anchoredTo anchor: NSRect, in visibleFrame: NSRect) -> NSRect {
-        anchoredFrame(size: fittedSize(paletteSize, in: visibleFrame), anchor: anchor, in: visibleFrame)
+    static func paletteFrame(
+        anchoredTo anchor: NSRect,
+        in visibleFrame: NSRect,
+        scale: CGFloat
+    ) -> NSRect {
+        anchoredFrame(size: fittedPaletteSize(in: visibleFrame, scale: scale), anchor: anchor, in: visibleFrame)
     }
 
     /// `anchor`（入力位置（キャレットか入力欄の枠）の矩形か、大きさ 0 のマウスポインタの位置）を
@@ -139,8 +165,12 @@ enum PanelLayout {
 
     /// カーソル位置に開いたコンパクトパレットを、拡大プレビューとテキスト編集の間だけ広げる枠。
     /// 上端と左右の中心をコンパクトの枠にそろえ、画面からはみ出す分だけ内側へずらす
-    static func paletteExpandedFrame(around compactFrame: NSRect, in visibleFrame: NSRect) -> NSRect {
-        expandedFrame(size: fittedSize(paletteSize, in: visibleFrame), around: compactFrame, in: visibleFrame)
+    static func paletteExpandedFrame(
+        around compactFrame: NSRect,
+        in visibleFrame: NSRect,
+        scale: CGFloat
+    ) -> NSRect {
+        expandedFrame(size: fittedPaletteSize(in: visibleFrame, scale: scale), around: compactFrame, in: visibleFrame)
     }
 
     /// 画像編集中のパレットの枠。拡大プレビューと同じく、開いたときの枠から上端と左右の中心を保って広げる。
@@ -148,18 +178,21 @@ enum PanelLayout {
     static func paletteEditingFrame(
         forImageSize imageSize: CGSize?,
         around baseFrame: NSRect,
-        in visibleFrame: NSRect
+        in visibleFrame: NSRect,
+        scale: CGFloat
     ) -> NSRect {
-        let size = imageEditingSize(forImageSize: imageSize, in: visibleFrame, margin: screenMargin)
+        let size = imageEditingSize(forImageSize: imageSize, in: visibleFrame, margin: screenMargin, scale: scale)
         return expandedFrame(size: size, around: baseFrame, in: visibleFrame)
     }
 
     /// 画像編集中の窓の大きさ。大きな画像は上限の中で縮めて見せ、小さな画像では下限まで縮める。
-    /// 開いたときの画像の大きさだけで決め、編集中のトリミングやリサイズでは変えない
+    /// 開いたときの画像の大きさだけで決め、編集中のトリミングやリサイズでは変えない。
+    /// `scale` は下限にだけ効く（編集画面の道具と設定は、パレットの大きさに合わせて拡大しない）
     static func imageEditingSize(
         forImageSize imageSize: CGSize?,
         in visibleFrame: NSRect,
-        margin: CGFloat
+        margin: CGFloat,
+        scale: CGFloat
     ) -> CGSize {
         let available = visibleFrame.insetBy(dx: margin, dy: margin)
         let preferredHeight = max(visibleFrame.height * imageEditingHeightRatio, lowScreenImageEditingHeight)
@@ -170,7 +203,7 @@ enum PanelLayout {
         return ImageEditWindowRules.windowSize(
             forImageSize: imageSize,
             chrome: ImageEditorOverlay.chrome(windowWidth: maximum.width),
-            minimum: minImageEditingSize,
+            minimum: minImageEditingSize(scale: scale),
             maximum: maximum
         )
     }
@@ -187,9 +220,9 @@ enum PanelLayout {
     }
 
     /// コンパクトパレットの窓の大きさ（画面に収まるよう縮めたもの）
-    private static func compactPaletteSize(in visibleFrame: NSRect) -> CGSize {
+    private static func compactPaletteSize(in visibleFrame: NSRect, scale: CGFloat) -> CGSize {
         let fitted = fittedSize(
-            CGSize(width: compactPaletteWidth, height: compactPaletteHeight),
+            CGSize(width: compactPaletteWidth * scale, height: compactPaletteHeight(scale: scale)),
             in: visibleFrame
         )
         // 先に整数へそろえておく。`clamped` の丸めで高さだけが切り捨てられると、
@@ -208,6 +241,14 @@ enum PanelLayout {
         case nextKeyCode: return 1
         default: return nil
         }
+    }
+
+    /// コマンドパレットの窓の大きさ（画面に収まるよう縮めたもの）
+    private static func fittedPaletteSize(in visibleFrame: NSRect, scale: CGFloat) -> CGSize {
+        fittedSize(
+            CGSize(width: paletteSize.width * scale, height: paletteSize.height * scale),
+            in: visibleFrame
+        )
     }
 
     /// 余白を除いた画面に収まる大きさへ縮める

@@ -11,7 +11,7 @@ struct PaletteItemRow: View {
     let quickPasteKey: String?
     @ObservedObject var viewModel: PanelViewModel
 
-    /// 行の高さ。コンパクトパレットの窓の高さの計算（`PanelLayout.paletteListHeight`）にも使う
+    /// 標準（100%）での行の高さ。コンパクトパレットの窓の高さの計算（`PanelLayout.paletteListHeight`）にも使う
     static let rowHeight: CGFloat = 44
     /// キー表記の列の幅。10 行目以降は表記が無くなるため、列の幅だけ残して
     /// アイコンと要約の位置がずれないようにする
@@ -20,13 +20,14 @@ struct PaletteItemRow: View {
 
     @StateWrapper private var isHovering = false
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     /// 行はパレットの中でしか使わないが、念のため色が渡っていないときはライトの配色で描く
     private var colors: PaletteColors { palette ?? .light }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        return HStack(spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius * scale, style: .continuous)
+        return HStack(spacing: 8 * scale) {
             // コンパクトパレットはキーの列ごと出さず、行をアプリアイコンから始める
             // （⌘1〜⌘9 での貼り付けは PanelController が受けるので、表示を省いても効く）
             if viewModel.panelStyle.showsQuickPasteKeys {
@@ -34,20 +35,20 @@ struct PaletteItemRow: View {
             }
             if let markOrder {
                 Text("\(markOrder)")
-                    .font(.caption2.weight(.bold))
+                    .font(.caption2(scale: scale).weight(.bold))
                     .foregroundStyle(colors.onTintText)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 20 * scale, height: 20 * scale)
                     .background(Circle().fill(colors.accent))
             }
             Image(nsImage: AppIconProvider.icon(forBundleID: item.sourceAppBundleID))
                 .resizable()
-                .frame(width: 18, height: 18)
+                .frame(width: 18 * scale, height: 18 * scale)
             summaryColumn
-            Spacer(minLength: 4)
+            Spacer(minLength: 4 * scale)
             trailing
         }
-        .padding(.horizontal, 8)
-        .frame(height: Self.rowHeight)
+        .padding(.horizontal, 8 * scale)
+        .frame(height: Self.rowHeight * scale)
         .background(shape.fill(backgroundColor))
         .overlay(
             shape.stroke(
@@ -79,18 +80,18 @@ struct PaletteItemRow: View {
                     .help("\(quickPasteKey) でこの項目を貼り付け")
             }
         }
-        .frame(width: Self.keyColumnWidth)
+        .frame(width: Self.keyColumnWidth * scale)
     }
 
     private var summaryColumn: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2 * scale) {
             Text(Self.summary(for: item))
-                .font(.system(size: 13))
+                .font(.system(size: 13 * scale))
                 .foregroundStyle(item.kind == .link ? colors.linkTint : colors.primaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
             metaLine
-                .font(.caption2)
+                .font(.caption2(scale: scale))
                 .foregroundStyle(colors.secondaryText)
                 .lineLimit(1)
         }
@@ -111,7 +112,7 @@ struct PaletteItemRow: View {
                 .truncationMode(.tail)
             }
         } else {
-            HStack(spacing: 4) {
+            HStack(spacing: 4 * scale) {
                 Text(item.sourceAppName ?? "不明なアプリ")
                 Text("・")
                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -129,10 +130,10 @@ struct PaletteItemRow: View {
         if isHovering && viewModel.panelStyle.showsHoverActions {
             ItemHoverActions(item: item, viewModel: viewModel)
         } else {
-            HStack(spacing: 6) {
+            HStack(spacing: 6 * scale) {
                 if item.isPinned {
                     Image(systemName: "pin.fill")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10 * scale))
                         .foregroundStyle(colors.accent)
                 }
                 kindMark
@@ -158,7 +159,7 @@ struct PaletteItemRow: View {
 
     private var kindIcon: some View {
         Image(systemName: item.kind.symbolName)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 11 * scale, weight: .semibold))
             .foregroundStyle(colors.tint(for: item.kind))
     }
 
@@ -198,13 +199,14 @@ private struct PaletteRowThumbnail<Placeholder: View>: View {
     /// 読み込んだ画像がどの内容のものか。⌘E で描き込んだあとに古い画像を出さないよう、
     /// いまの内容と一致するときだけ表示する
     @StateWrapper private var loadedKey: String?
+    @Environment(\.paletteScale) private var scale
 
     private var contentKey: String { item.id.uuidString + item.contentHash }
 
     var body: some View {
         Group {
-            if let thumbnail, loadedKey == contentKey, let size = Self.fittedSize(for: thumbnail.size) {
-                let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            if let thumbnail, loadedKey == contentKey, let size = Self.fittedSize(for: thumbnail.size, scale: scale) {
+                let shape = RoundedRectangle(cornerRadius: Self.cornerRadius * scale, style: .continuous)
                 Image(nsImage: thumbnail)
                     .resizable()
                     .interpolation(.medium)
@@ -231,10 +233,10 @@ private struct PaletteRowThumbnail<Placeholder: View>: View {
         }
     }
 
-    /// 縦横比を保ったまま `maxSize` に収めた大きさ。大きさが取れない画像は nil
-    private static func fittedSize(for imageSize: CGSize) -> CGSize? {
+    /// 縦横比を保ったまま、`maxSize` にパレットの倍率を掛けた枠へ収めた大きさ。大きさが取れない画像は nil
+    private static func fittedSize(for imageSize: CGSize, scale paletteScale: CGFloat) -> CGSize? {
         guard imageSize.width > 0, imageSize.height > 0 else { return nil }
-        let scale = min(maxSize.width / imageSize.width, maxSize.height / imageSize.height)
+        let scale = min(maxSize.width / imageSize.width, maxSize.height / imageSize.height) * paletteScale
         // 極端に細長い画像でも辺が 0 に丸まって消えないよう、1pt は残す
         return CGSize(
             width: max((imageSize.width * scale).rounded(), 1),

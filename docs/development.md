@@ -27,7 +27,7 @@
 
 ```bash
 swift run PasteDeck             # .app を作らず直接実行
-swift run PasteCoreTestRunner   # コアロジックのテスト（297 件）
+swift run PasteCoreTestRunner   # コアロジックのテスト（303 件）
 ```
 
 アイコンはコードで描画しています。[scripts/generate-icon.swift](../scripts/generate-icon.swift) を編集 → 1024px PNG を生成 → `sips` で各解像度に縮小 → `iconutil` で `Resources/AppIcon.icns` に変換、という流れで差し替えられます。
@@ -47,6 +47,7 @@ Sources/
 │   ├── SearchText.swift      # 検索の文字そろえ（全角半角・大小文字・かな）
 │   ├── PreviewRules.swift    # クイックプレビュー・空状態メッセージの判定
 │   ├── FileLinkRules.swift   # ファイル履歴のリンク切れ判定
+│   ├── PaletteSize.swift     # パレットの大きさの選択肢と、画面に合わせた倍率の計算
 │   ├── NumberKeyRules.swift  # 数字キーの割り当て（⌘1〜⌘9・画像編集の道具）
 │   ├── HotkeyAction.swift    # ホットキーの割り当て先（履歴パネル / 画面読み取り / シークレットモード）
 │   └── OCR/                  # 読み取り結果の整形（JSON・表・行連結・段落推定）
@@ -65,6 +66,7 @@ Sources/
     ├── Settings/                 # 設定ウィンドウ（一般・表示・操作・文字読み取り・履歴・プライバシー・権限のタブ）
     ├── PanelStylePreferences.swift # パネルの表示スタイル（下端バー / コマンドパレット / コンパクトパレット）の永続化（UserDefaults）
     ├── PalettePlacementPreferences.swift # パレットを開く位置（画面の中央 / カーソル位置）の永続化（UserDefaults）
+    ├── PaletteSizePreferences.swift # パレットの大きさ（自動 / 100〜200%）の永続化（UserDefaults）
     └── Panel/                    # 履歴パネル（下端バー・コマンドパレット・コンパクトパレットの 3 スタイル。SwiftUI + NSPanel）
 ```
 

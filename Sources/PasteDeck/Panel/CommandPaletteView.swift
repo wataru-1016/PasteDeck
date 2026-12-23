@@ -17,6 +17,8 @@ struct CommandPaletteView: View {
     /// 外観（ライト / ダーク）に合わせた配色。値は `PaletteColors` にまとめてある
     private var colors: PaletteColors { PaletteColors.resolve(colorScheme) }
     private var style: PanelStyle { viewModel.panelStyle }
+    /// 設定の「パレットの大きさ」の倍率。中の部品へは `paletteScale` で渡す
+    private var scale: CGFloat { viewModel.paletteScale }
 
     private static let cornerRadius: CGFloat = 16
     /// 左の縦リストの幅。右のプレビューに残りを回す
@@ -48,6 +50,7 @@ struct CommandPaletteView: View {
         .environment(\.paletteColors, colors)
         .background(background)
         .overlay(PanelEditorOverlay(viewModel: viewModel))
+        .environment(\.paletteScale, scale)
         .clipShape(shape)
         .overlay(
             shape.stroke(
@@ -78,7 +81,7 @@ struct CommandPaletteView: View {
     }
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        RoundedRectangle(cornerRadius: Self.cornerRadius * scale, style: .continuous)
     }
 
     private func focusSearchField() {
@@ -94,10 +97,11 @@ struct CommandPaletteView: View {
     // MARK: - 上部（検索と絞り込みの 2 段）
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8 * scale) {
+            HStack(spacing: 10 * scale) {
                 if style.showsHeaderIcon {
                     Image(systemName: "square.stack.fill")
+                        .font(.system(size: 13 * scale))
                         .foregroundStyle(colors.accent)
                 }
                 PanelSearchField(query: $viewModel.query, focus: $searchFocused, width: nil)
@@ -106,7 +110,7 @@ struct CommandPaletteView: View {
                 }
             }
 
-            HStack(spacing: 7) {
+            HStack(spacing: 7 * scale) {
                 // キーの表示を省いても、Tab と ⇧⌘P は PanelController が受けるので効く
                 KindFilterBar(viewModel: viewModel, showsKeyHint: style.showsFilterKeycaps)
                 if style.compactsTemporaryModeChip {
@@ -118,7 +122,7 @@ struct CommandPaletteView: View {
                 } else {
                     // 左は種別の絞り込み、右はピン留めとシークレットモードの切り替え。
                     // 押す前にキーが分かるよう、キーをチップの中に薄い文字で添える
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 8 * scale)
                     PinnedFilterChip(
                         viewModel: viewModel,
                         showsTitle: style.showsPinnedChipTitle,
@@ -130,12 +134,12 @@ struct CommandPaletteView: View {
         }
         .padding(
             .horizontal,
-            style.isCompactLayout ? PanelLayout.compactHeaderHorizontalPadding : Self.horizontalPadding
+            (style.isCompactLayout ? PanelLayout.compactHeaderHorizontalPadding : Self.horizontalPadding) * scale
         )
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.top, 14 * scale)
+        .padding(.bottom, 10 * scale)
         // コンパクトでは窓の高さを「上部 + リスト 5 行ぶん」で計算しているため、上部の高さを固定する
-        .frame(height: style.isCompactLayout ? PanelLayout.compactHeaderHeight : nil)
+        .frame(height: style.isCompactLayout ? PanelLayout.compactHeaderHeight * scale : nil)
     }
 
     // MARK: - 縦リストとプレビュー
@@ -147,7 +151,7 @@ struct CommandPaletteView: View {
         } else if style.showsPreviewPane {
             HStack(spacing: 0) {
                 itemList
-                    .frame(width: Self.listWidth)
+                    .frame(width: Self.listWidth * scale)
                 Rectangle()
                     .fill(colors.separator)
                     .frame(width: PanelLayout.paletteSeparatorThickness)
@@ -163,7 +167,7 @@ struct CommandPaletteView: View {
     private var itemList: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
-                LazyVStack(spacing: PanelLayout.paletteRowSpacing) {
+                LazyVStack(spacing: PanelLayout.paletteRowSpacing * scale) {
                     // ⌘1〜⌘9 は表示中の並びで数えるため、位置ごと渡す。
                     // 検索で絞り込むと、絞り込んだ結果の先頭が ⌘1 になる
                     ForEach(Array(viewModel.visible.enumerated()), id: \.element.id) { index, item in
@@ -177,7 +181,7 @@ struct CommandPaletteView: View {
                         .id(item.id)
                     }
                 }
-                .padding(PanelLayout.paletteListPadding)
+                .padding(PanelLayout.paletteListPadding * scale)
             }
             .onChange(of: viewModel.selectedID) {
                 guard let id = viewModel.selectedID else { return }
@@ -195,7 +199,7 @@ struct CommandPaletteView: View {
             PalettePreviewPane(item: item, viewModel: viewModel)
         } else {
             Text("項目を選ぶとここに内容が出ます")
-                .font(.caption)
+                .font(.caption(scale: scale))
                 .foregroundStyle(colors.secondaryText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

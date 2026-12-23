@@ -110,6 +110,21 @@ struct SettingsView: View {
                         : "下端バーでは使えません。コマンドパレットかコンパクトパレットのときに効きます。"
                 )
             }
+
+            Section {
+                Picker("パレットの大きさ", selection: binding(\.paletteSize) { model.setPaletteSize($0) }) {
+                    ForEach(PaletteSize.allCases, id: \.self) { size in
+                        Text(size.title).tag(size)
+                    }
+                }
+                .disabled(!model.panelStyle.isFloatingDialog)
+            } footer: {
+                note(
+                    model.panelStyle.isFloatingDialog
+                        ? "文字と余白をまとめて拡大します。「自動」は、大きな画面ほど大きく表示します。画面に収まらない大きさを選んだときは、収まる大きさまで下げます。"
+                        : "下端バーでは使えません。コマンドパレットかコンパクトパレットのときに効きます。"
+                )
+            }
         }
         .formStyle(.grouped)
     }

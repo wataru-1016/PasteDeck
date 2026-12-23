@@ -13,6 +13,7 @@ struct KeyHintsView: View {
     let style: PanelStyle
 
     @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
 
     private static let keyFontSize: Double = 11
     private static let labelFontSize: Double = 12
@@ -97,15 +98,15 @@ struct KeyHintsView: View {
     }
 
     private func hintRow(_ rowGroups: [[KeyHint]]) -> some View {
-        HStack(spacing: Self.hintSpacing) {
+        HStack(spacing: Self.hintSpacing * scale) {
             ForEach(Array(rowGroups.enumerated()), id: \.offset) { index, group in
                 if index > 0 {
                     separator
                 }
                 ForEach(group) { hint in
-                    HStack(alignment: .firstTextBaseline, spacing: Self.itemSpacing) {
+                    HStack(alignment: .firstTextBaseline, spacing: Self.itemSpacing * scale) {
                         Text(hint.label)
-                            .font(.system(size: Self.labelFontSize))
+                            .font(.system(size: Self.labelFontSize * scale))
                             .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary.opacity(0.85)))
                         KeycapView(key: hint.key, fontSize: Self.keyFontSize, isFramed: false)
                     }
@@ -119,8 +120,8 @@ struct KeyHintsView: View {
     private var separator: some View {
         Rectangle()
             .fill(palette?.separator ?? Color.primary.opacity(0.15))
-            .frame(width: 1, height: Self.separatorHeight)
-            .padding(.horizontal, Self.separatorPadding)
+            .frame(width: 1, height: Self.separatorHeight * scale)
+            .padding(.horizontal, Self.separatorPadding * scale)
             .accessibilityHidden(true)
     }
 }
