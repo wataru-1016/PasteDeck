@@ -2,7 +2,7 @@ import Foundation
 
 enum ScreenshotPreferences {
     static var screenshotCaptureEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "screenshotCaptureEnabled") as? Bool ?? false }
+        get { UserDefaults.standard.object(forKey: "screenshotCaptureEnabled") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "screenshotCaptureEnabled") }
     }
     static var finderImageImportEnabled: Bool {

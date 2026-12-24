@@ -33,6 +33,8 @@ public enum CaptureRules {
     /// インデックス（items.json）が膨らまないよう頭で切る
     public static let searchTextMaxLength = 2000
     public static let maxItems = 500
+    /// 既定の保持期間（秒）。設定画面の「1 ヶ月」と同じ 30 日
+    public static let maxAge: TimeInterval = 2_592_000
 
     public static func shouldSkip(types: [String]) -> Bool {
         types.contains { skipMarkerTypes.contains($0) }

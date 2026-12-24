@@ -13,7 +13,7 @@ enum QuickPastePreferences {
     }
 
     static func loadDoubleCopyEditEnabled() -> Bool {
-        UserDefaults.standard.object(forKey: doubleCopyKey) as? Bool ?? false
+        UserDefaults.standard.object(forKey: doubleCopyKey) as? Bool ?? true
     }
 
     static func save(doubleCopyEditEnabled: Bool) {

@@ -2,7 +2,7 @@ import Foundation
 import PasteCore
 
 /// 履歴保持ポリシーの UserDefaults 永続化。
-/// 0 を「無制限 / 無期限」として保存し、未設定時はデフォルト（500 件・無期限）を返す
+/// 0 を「無制限 / 無期限」として保存し、未設定時はデフォルト（500 件・1 ヶ月）を返す
 enum RetentionPreferences {
     private static let maxItemsKey = "retentionMaxItems"
     private static let maxAgeKey = "retentionMaxAgeSeconds"

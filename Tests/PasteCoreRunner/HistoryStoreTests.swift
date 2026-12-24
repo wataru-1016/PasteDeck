@@ -18,6 +18,17 @@ private func textContent(_ text: String, app: String? = "TestApp") -> CapturedCo
 func runHistoryStoreTests(_ t: TestHarness) {
     print("HistoryStore:")
 
+    t.run("既定では 500 件・30 日まで残し、それより古いものは消す") { t in
+        let day: TimeInterval = 86_400
+        let store = HistoryStore(persistence: try makeTempPersistence())
+        t.expect(store.policy == RetentionPolicy(maxItems: 500, maxAge: 30 * day), "既定は 500 件・30 日")
+        let now = Date()
+        store.ingest(textContent("31 日前"), at: now.addingTimeInterval(-31 * day))
+        store.ingest(textContent("29 日前"), at: now.addingTimeInterval(-29 * day))
+        store.updatePolicy(store.policy, now: now)
+        t.expect(store.items.map(\.preview) == ["29 日前"], "30 日を過ぎたものだけが消える")
+    }
+
     t.run("取り込んだアイテムは先頭に追加される") { t in
         let store = HistoryStore(persistence: try makeTempPersistence())
         store.ingest(textContent("hello"))

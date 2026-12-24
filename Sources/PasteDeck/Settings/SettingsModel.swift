@@ -29,18 +29,18 @@ final class SettingsModel: ObservableObject {
     ]
 
     @Published private(set) var launchesAtLogin = false
-    @Published private(set) var panelStyle = PanelStyle.bottomBar
+    @Published private(set) var panelStyle = PanelStylePreferences.defaultStyle
     @Published private(set) var palettePlacement = PalettePlacementPreferences.defaultPlacement
     @Published private(set) var paletteSize = PaletteSizePreferences.defaultSize
     @Published private(set) var isHoldSelectEnabled = true
-    @Published private(set) var isDoubleCopyEditEnabled = false
+    @Published private(set) var isDoubleCopyEditEnabled = true
     @Published private(set) var outputFormat = OutputFormat.text
     @Published private(set) var isAIPolishEnabled = false
     /// AI 校正を使えない理由。使えるときは nil
     @Published private(set) var aiPolishUnavailableReason: String?
     @Published private(set) var maxItems = 0
     @Published private(set) var maxAgeSeconds = 0
-    @Published private(set) var isScreenshotCaptureEnabled = false
+    @Published private(set) var isScreenshotCaptureEnabled = true
     @Published private(set) var isFinderImageImportEnabled = true
     /// スクリーンショットを取り込めない理由。取り込めるときと無効のときは nil
     @Published private(set) var screenshotIssue: String?
@@ -101,7 +101,9 @@ final class SettingsModel: ObservableObject {
         case .disabled, .watching:
             screenshotIssue = nil
         case .targetIsNotFile(let target):
-            screenshotIssue = "保存先がファイルではありません（\(target)）"
+            screenshotIssue = ScreenshotRules.isClipboardTarget(target)
+                ? nil
+                : "保存先がファイルではありません（\(target)）"
         case .folderMissing(let url):
             screenshotIssue = "保存先が見つかりません: \(url.path)"
         case .permissionDenied(let url):
