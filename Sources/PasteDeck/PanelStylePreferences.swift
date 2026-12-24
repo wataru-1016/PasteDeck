@@ -149,9 +149,11 @@ enum PanelStyle: String, CaseIterable {
 enum PanelStylePreferences {
     private static let key = "panel.style"
 
-    /// 設定を変えていない利用者の見た目を変えないよう、既定は従来の下端バーにする
+    /// 内容を見ながら選べるので、既定はコマンドパレットにする
+    static let defaultStyle = PanelStyle.commandPalette
+
     static func load() -> PanelStyle {
-        UserDefaults.standard.string(forKey: key).flatMap(PanelStyle.init(rawValue:)) ?? .bottomBar
+        UserDefaults.standard.string(forKey: key).flatMap(PanelStyle.init(rawValue:)) ?? defaultStyle
     }
 
     static func save(_ style: PanelStyle) {

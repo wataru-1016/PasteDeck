@@ -18,6 +18,11 @@ public enum ScreenshotRules {
         target == nil || target == "file"
     }
 
+    /// 保存先がクリップボードか。撮った画像は通常のコピーとして履歴に入るので、フォルダを見張れなくても問題ない
+    public static func isClipboardTarget(_ target: String?) -> Bool {
+        target == "clipboard"
+    }
+
     public static func imageType(_ type: String?) -> String {
         (type ?? "png").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
