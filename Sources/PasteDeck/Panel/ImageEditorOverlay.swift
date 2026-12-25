@@ -153,8 +153,10 @@ struct ImageEditorOverlay: View {
     private static let cancelKey = "esc"
 
     /// 下段の設定と出力が 1 行に並ぶ、いちばん狭い窓の幅。
-    /// 実測で要る幅は 1000pt（出力の寸法が「5000 × 5000 px」のとき）で、桁が増える分の余裕を足してある
-    static let minSingleRowWidth: CGFloat = 1020
+    /// 要る幅は 1030pt（出力の寸法が「5000 × 5000 px」のとき）で、桁が増える分の余裕を足してある。
+    /// 内訳は、古い見た目の標準部品での実測 1000pt と、macOS 26 以降の見た目で広がる 30pt
+    /// （寸法のボタン 8・形式のメニュー 16・番号の ▲▼ 6）
+    static let minSingleRowWidth: CGFloat = 1050
 
     /// この幅の窓で、画像を置けない部分（上段・下段・余白）が占める幅と高さの合計。
     /// 窓を画像に合わせる計算（`PanelLayout.imageEditingSize`）に使う

@@ -52,6 +52,7 @@ struct SettingsView: View {
                 .tabItem { Text("権限") }
                 .tag(SettingsTab.permissions)
         }
+        .modifier(InWindowTabStyle())
         .padding(12)
         .frame(
             width: SettingsWindowController.contentSize.width,
@@ -341,5 +342,20 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// タブをウィンドウの中に並べる。
+///
+/// 指定しないと、macOS 26 以降の見た目ではタブがウィンドウ上端のツールバーへ移る。
+/// 7 つ並べるには 658pt 要り、設定ウィンドウの幅（580pt）では全部が「≫」に畳まれてしまう。
+/// macOS 14 は指定しなくてもウィンドウの中に並ぶ
+private struct InWindowTabStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.tabViewStyle(.grouped)
+        } else {
+            content
+        }
     }
 }
