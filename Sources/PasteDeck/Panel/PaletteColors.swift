@@ -6,6 +6,8 @@ import SwiftUI
 /// パレットは画面の中ほどに浮くため、地の面が透けていると背後のウィンドウや壁紙の
 /// 明るさで文字が埋もれる。地はほぼ不透明にし、前景色はその地に対して比を確かめた値を
 /// 名前を付けてここに集める（濃さを調整するときはこのファイルだけを触る）。
+/// macOS 26 以降は窓の土台がガラスになるため、この地は履歴と内容を載せる面に使う。
+/// ガラスに直接載る上部とキーヒントには `onGlass` を使う。
 ///
 /// コントラスト比は、地の面（`background` を `backgroundOpacity` で重ねたもの）の背後が
 /// 真っ黒・真っ白のどちらでも下回らない最小値。WCAG 2 の相対輝度で計算した。
@@ -19,13 +21,18 @@ import SwiftUI
 ///
 /// 下端バーはこの配色を使わない（`paletteColors` が nil のときは従来の色のまま）
 struct PaletteColors {
+    /// ガラスの土台に、地の色を重ねる濃さ。ガラス自体の明るさの調整を含めない単純な重ね合わせの計算で、
+    /// 背後が真っ黒・真っ白でも本文の色が 4.5:1 を下回らない（ライト 5.8・ダーク 4.7）。
+    /// 補助の文字の色は 2.1:1 まで落ちるため、ガラスの上では使わない（`onGlass`）
+    static let glassTintOpacity: Double = 0.62
+
     /// 地の面の色と不透明度。下にぼかし（material）を敷いたうえで重ねる
     let background: Color
     let backgroundOpacity: Double
     /// 本文（行の要約・検索欄の文字・右ペインの本文）
     let primaryText: Color
     /// 補助の文字・ラベル・アイコン（アプリ名・時刻・件数・未選択のチップ・キーヒントの説明）
-    let secondaryText: Color
+    private(set) var secondaryText: Color
     /// 色の面（選択中のチップ・複数選択の番号）の上に載せる文字
     let onTintText: Color
     /// 区切り線とダイアログの外枠
@@ -69,6 +76,14 @@ struct PaletteColors {
         case .image: return imageTint
         case .fileList: return fileTint
         }
+    }
+
+    /// ガラスの上に直接載せる部品（上部とキーヒント）の配色。
+    /// 補助の文字も本文の色にして、背後が透けても読めるようにする
+    var onGlass: PaletteColors {
+        var colors = self
+        colors.secondaryText = primaryText
+        return colors
     }
 
     static func resolve(_ scheme: ColorScheme) -> PaletteColors {

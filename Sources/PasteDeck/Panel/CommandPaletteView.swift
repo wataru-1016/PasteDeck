@@ -21,26 +21,26 @@ struct CommandPaletteView: View {
     private var scale: CGFloat { viewModel.paletteScale }
 
     private static let cornerRadius: CGFloat = 16
+    /// ガラスの土台に載せる不透明の面の角丸。土台の角丸と中心をそろえるため、間の幅の分だけ小さくする
+    private static let contentCornerRadius: CGFloat = cornerRadius - PanelLayout.paletteContentInset
     /// 左の縦リストの幅。右のプレビューに残りを回す
     private static let listWidth: CGFloat = 360
     private static let horizontalPadding: CGFloat = 16
 
+    /// 上部とキーヒントの配色。ガラスの上に直接載るときだけ、読みやすい色に替える
+    private var chromeColors: PaletteColors { style.usesGlassBase ? colors.onGlass : colors }
+
     var body: some View {
         VStack(spacing: 0) {
             header
-            if viewModel.isTemporaryMode {
-                TemporaryModeBanner(viewModel: viewModel, isCompact: style.isCompactLayout)
-            }
-            if SelectionStatusBar.isVisible(for: viewModel) {
-                SelectionStatusBar(viewModel: viewModel, isCompact: style.isCompactLayout)
-            }
-            horizontalSeparator
-            // 帯が増えた分はここが縮んで吸収する。窓の高さは変えない
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.paletteColors, chromeColors)
+            contentArea
             if style.showsKeyHints {
-                horizontalSeparator
+                if !style.usesGlassBase {
+                    horizontalSeparator
+                }
                 PanelHintBar(viewModel: viewModel)
+                    .environment(\.paletteColors, chromeColors)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,7 +54,7 @@ struct CommandPaletteView: View {
         .clipShape(shape)
         .overlay(
             shape.stroke(
-                viewModel.isTemporaryMode ? colors.temporaryModeText.opacity(0.7) : colors.frameStroke,
+                frameStrokeColor,
                 lineWidth: viewModel.isTemporaryMode ? 1.5 : 1
             )
         )
@@ -64,13 +64,65 @@ struct CommandPaletteView: View {
         .onAppear { focusSearchField() }
     }
 
-    /// 地の面。ぼかしの上にほぼ不透明の色を重ね、背後が明るいウィンドウでも暗い壁紙でも
-    /// 地の明るさがほとんど変わらないようにする（下端バーの `PanelBackground` は透けたまま）
+    /// 外枠の色。ガラスは縁を自分で描くため、枠を重ねない（シークレットモードの印は残す）
+    private var frameStrokeColor: Color {
+        if viewModel.isTemporaryMode { return colors.temporaryModeText.opacity(0.7) }
+        return style.usesGlassBase ? .clear : colors.frameStroke
+    }
+
+    /// 地の面。ガラスの土台を使わないときは、ぼかしの上にほぼ不透明の色を重ね、
+    /// 背後が明るいウィンドウでも暗い壁紙でも地の明るさがほとんど変わらないようにする
+    /// （下端バーの `PanelBackground` は透けたまま）
+    @ViewBuilder
     private var background: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Rectangle().fill(colors.background.opacity(colors.backgroundOpacity))
+        if #available(macOS 26.0, *), style.usesGlassBase {
+            GlassBase(shape: shape, tint: colors.background.opacity(PaletteColors.glassTintOpacity))
+        } else {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(colors.background.opacity(colors.backgroundOpacity))
+            }
         }
+    }
+
+    /// 帯と、履歴・内容。ガラスの土台では、読む部分をまとめてほぼ不透明の面に載せる
+    @ViewBuilder
+    private var contentArea: some View {
+        if style.usesGlassBase {
+            VStack(spacing: 0) {
+                statusBands
+                flexibleContent
+            }
+            .modifier(ContentSurface(
+                cornerRadius: Self.contentCornerRadius * scale,
+                fill: colors.background.opacity(colors.backgroundOpacity),
+                stroke: colors.frameStroke
+            ))
+            .padding(.horizontal, PanelLayout.paletteContentInset * scale)
+            // キーヒントが無いときは、面の下にも左右と同じ幅のガラスを見せる
+            .padding(.bottom, style.showsKeyHints ? 0 : PanelLayout.paletteContentInset * scale)
+        } else {
+            statusBands
+            horizontalSeparator
+            flexibleContent
+        }
+    }
+
+    /// シークレットモードと複数選択の帯
+    @ViewBuilder
+    private var statusBands: some View {
+        if viewModel.isTemporaryMode {
+            TemporaryModeBanner(viewModel: viewModel, isCompact: style.isCompactLayout)
+        }
+        if SelectionStatusBar.isVisible(for: viewModel) {
+            SelectionStatusBar(viewModel: viewModel, isCompact: style.isCompactLayout)
+        }
+    }
+
+    /// 帯が増えた分はここが縮んで吸収する。窓の高さは変えない
+    private var flexibleContent: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// 区切り線。システムの `Divider` は透けた地を前提にした薄さのため、地に合わせた色で引く

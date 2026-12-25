@@ -42,6 +42,16 @@ enum PanelStyle: String, CaseIterable {
         }
     }
 
+    /// 土台をガラスにし、履歴と内容だけを不透明の面に載せるか。
+    /// macOS 26 より前にはガラスが無いので、従来の地のままにする
+    var usesGlassBase: Bool {
+        guard #available(macOS 26.0, *) else { return false }
+        switch self {
+        case .commandPalette, .compactPalette: return true
+        case .bottomBar: return false
+        }
+    }
+
     /// 下端にキーヒント（と片手ホールド選択中の案内）を出すか
     var showsKeyHints: Bool {
         switch self {
