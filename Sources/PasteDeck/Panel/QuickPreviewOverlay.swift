@@ -35,8 +35,7 @@ struct QuickPreviewOverlay: View {
     }
 
     private var previewCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
-        return VStack(alignment: .leading, spacing: 12 * scale) {
+        VStack(alignment: .leading, spacing: 12 * scale) {
             header
             Divider().opacity(0.5)
             ItemPreviewBody(item: item, loader: loader, layout: .full)
@@ -46,9 +45,7 @@ struct QuickPreviewOverlay: View {
         }
         .padding(18 * scale)
         .frame(maxWidth: 960 * scale, maxHeight: .infinity)
-        .background(shape.fill(Color(nsColor: .windowBackgroundColor)))
-        .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        .modifier(OverlayCard(scale: scale))
         .padding(.horizontal, 28 * scale)
         .padding(.vertical, 18 * scale)
     }
