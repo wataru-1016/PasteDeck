@@ -15,7 +15,7 @@ struct KeycapView: View {
     /// 文字の色を外から決めるとき（色の付いたチップの中に置くときなど）
     var color: Color?
 
-    /// コマンドパレットの中では、地に対して比を確かめた色に替える（下端バーと設定画面は従来どおり）
+    /// パレットの中とガラスの土台の上では、地に対して比を確かめた色に替える（カードと設定画面は従来どおり）
     @Environment(\.paletteColors) private var palette
     /// パレットの大きさの倍率。渡された `fontSize` に掛ける（パレットの外では 1）
     @Environment(\.paletteScale) private var scale

@@ -19,7 +19,8 @@ import SwiftUI
 ///   青 6.6 / 紫 6.9 / 橙 8.3 / 緑 8.0（同 5.3〜6.6）、選択チップの濃い文字 7.4〜9.2、
 ///   種別の札 4.9〜5.9、キー表示 11.2
 ///
-/// 下端バーはこの配色を使わない（`paletteColors` が nil のときは従来の色のまま）
+/// 下端バーは、ガラスの土台のときだけ、ガラスに載る部分と帯にこの配色を使う。カードと、
+/// macOS 26 より前の下端バーには使わない（`paletteColors` が nil のときは従来の色のまま）
 struct PaletteColors {
     /// ガラスの土台に、地の色を重ねる濃さ。ガラス自体の明るさの調整を含めない単純な重ね合わせの計算で、
     /// 背後が真っ黒・真っ白でも本文の色が 4.5:1 を下回らない（ライト 5.8・ダーク 4.7）。
@@ -166,8 +167,8 @@ private struct PaletteColorsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// コマンドパレットの中だけで設定する。nil のとき（下端バーや、パレットに重ねる
-    /// 編集画面・拡大プレビュー）は、各部品が従来の色を使う
+    /// パレットの中と、ガラスの土台に載る下端バーの部品にだけ設定する。nil のとき
+    /// （カードや、パネルに重ねる編集画面・拡大プレビュー）は、各部品が従来の色を使う
     var paletteColors: PaletteColors? {
         get { self[PaletteColorsKey.self] }
         set { self[PaletteColorsKey.self] = newValue }

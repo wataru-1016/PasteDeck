@@ -47,8 +47,7 @@ enum PanelStyle: String, CaseIterable {
     var usesGlassBase: Bool {
         guard #available(macOS 26.0, *) else { return false }
         switch self {
-        case .commandPalette, .compactPalette: return true
-        case .bottomBar: return false
+        case .bottomBar, .commandPalette, .compactPalette: return true
         }
     }
 
