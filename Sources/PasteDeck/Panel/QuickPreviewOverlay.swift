@@ -11,6 +11,10 @@ struct QuickPreviewOverlay: View {
     let item: ClipboardItem
     @ObservedObject var viewModel: PanelViewModel
 
+    /// 右上のアイコンボタンの、アイコンを置く枠の一辺。macOS 26 以降の見た目ではボタンの高さが
+    /// 中身で決まるため、枠をそろえないと記号ごとに高さが変わる
+    private static let headerIconSide: CGFloat = 16
+
     @StateObject private var loader = ItemPreviewLoader()
     @Environment(\.paletteScale) private var scale
 
@@ -85,6 +89,7 @@ struct QuickPreviewOverlay: View {
                     } label: {
                         Image(systemName: previousSymbolName)
                             .font(.system(size: 11 * scale, weight: .semibold))
+                            .frame(width: Self.headerIconSide * scale, height: Self.headerIconSide * scale)
                     }
                     .buttonStyle(.bordered)
                     .scaledControl(.small, scale: scale)
@@ -102,6 +107,7 @@ struct QuickPreviewOverlay: View {
                     } label: {
                         Image(systemName: nextSymbolName)
                             .font(.system(size: 11 * scale, weight: .semibold))
+                            .frame(width: Self.headerIconSide * scale, height: Self.headerIconSide * scale)
                     }
                     .buttonStyle(.bordered)
                     .scaledControl(.small, scale: scale)
@@ -115,6 +121,7 @@ struct QuickPreviewOverlay: View {
             } label: {
                 Image(systemName: item.isPinned ? "pin.fill" : "pin")
                     .foregroundStyle(item.isPinned ? Color.accentColor : Color.secondary)
+                    .frame(width: Self.headerIconSide * scale, height: Self.headerIconSide * scale)
             }
             .buttonStyle(.bordered)
             .scaledControl(.small, scale: scale)
@@ -125,6 +132,7 @@ struct QuickPreviewOverlay: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11 * scale, weight: .semibold))
+                    .frame(width: Self.headerIconSide * scale, height: Self.headerIconSide * scale)
             }
             .buttonStyle(.bordered)
             .scaledControl(.small, scale: scale)

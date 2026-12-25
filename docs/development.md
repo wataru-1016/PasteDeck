@@ -30,6 +30,8 @@ swift run PasteDeck             # .app を作らず直接実行
 swift run PasteCoreTestRunner   # コアロジックのテスト（303 件）
 ```
 
+`swift run` で起動すると、macOS 26 以降でもボタンやスイッチなどの標準部品が古い見た目になります。`swift build` が、リンクした SDK の版を対応 OS の版（14.0）で記録するためです。見た目は `./scripts/build-app.sh` で作った `.app` で確かめてください（スクリプトが実際の SDK の版を渡します）。
+
 アイコンはコードで描画しています。[scripts/generate-icon.swift](../scripts/generate-icon.swift) を編集 → 1024px PNG を生成 → `sips` で各解像度に縮小 → `iconutil` で `Resources/AppIcon.icns` に変換、という流れで差し替えられます。
 
 ```text
