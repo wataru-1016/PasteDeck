@@ -118,8 +118,8 @@ private struct CircleIconButtonBody: View {
                 .frame(width: CircleIconButtonStyle.diameter, height: CircleIconButtonStyle.diameter)
                 .background(Circle().fill(fill))
                 .foregroundStyle(foreground)
-            // いくつも並ぶので、押せるときも薄いままにして、アイコンより目立たせない
-            ImageButtonKey(key: key, isDimmed: true)
+            // 小さく細い文字にして、アイコンより目立たせない。薄くするのは押せないときだけにする
+            ImageButtonKey(key: key, isDimmed: !isEnabled)
                 .frame(width: CircleIconButtonStyle.diameter, height: CircleIconButtonStyle.keyHeight)
         }
         .contentShape(Rectangle())
@@ -238,7 +238,7 @@ struct ImageNumberField: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .background(shape.fill(Color.primary.opacity(0.07)))
-            .overlay(shape.stroke(focused ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: focused ? 1.5 : 1))
+            .overlay(shape.stroke(focused ? Color.accentColor : Color.primary.opacity(DisplayAccessibility.outlineOpacity(0.12)), lineWidth: focused ? 1.5 : 1))
             .focused($focused)
             .onAppear { text = Self.format(value.wrappedValue) }
             .onSubmit { focused = false }
@@ -313,7 +313,7 @@ struct ImageSteppedField: View {
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.readableSecondary)
     }
 }
 
@@ -346,7 +346,7 @@ struct InlineKeyHint: View {
                 }
             }
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.readableSecondary)
         .accessibilityElement(children: .combine)
     }
 }
@@ -392,7 +392,7 @@ struct ImageResizePanel: View {
                 Spacer(minLength: 8)
                 Text(sizeLabel)
                     .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
             }
 
             SegmentedChoice(
@@ -409,14 +409,14 @@ struct ImageResizePanel: View {
                     .accessibilityLabel("割合")
                 Text("\(editor.imageResizePercent)%")
                     .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
                     .frame(width: 38, alignment: .trailing)
             }
 
             HStack(spacing: 4) {
                 Text("幅")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
                 ImageNumberField(
                     value: outputWidth,
                     width: 56,
@@ -426,14 +426,14 @@ struct ImageResizePanel: View {
                     .accessibilityLabel("幅（ピクセル）")
                 Text("px")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
                 Spacer(minLength: 8)
                 if editor.isEditingImageWidth {
                     InlineKeyHint(items: [KeyHintItem(key: "↩", label: "確定")])
                 } else {
                     Text("縦横比は保ちます")
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.readableSecondary)
                 }
             }
         }

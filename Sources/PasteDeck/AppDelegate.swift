@@ -18,8 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var retentionTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 検索欄で ⌘A・⌘C・⌘X・⌘V・⌘Z を効かせるために必要（詳細は MainMenu）
-        NSApp.mainMenu = MainMenu.make()
+        // 検索欄での ⌘A・⌘C・⌘X・⌘V・⌘Z と、⌘,・⌘Q を効かせるために必要（詳細は MainMenu）
+        NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(openSettings))
 
         guard let persistence = makeInitialPersistence() else {
             NSApp.terminate(nil)
@@ -31,7 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         imageSearchIndexer.start()
         monitor = ClipboardMonitor(store: store)
         screenshotWatcher = ScreenshotWatcher(store: store, monitor: monitor)
-        monitor.onPauseChanged = { [weak self] wasPaused in self?.screenshotWatcher.pauseChanged(wasPaused: wasPaused) }
+        monitor.onPauseChanged = { [weak self] wasPaused in
+            guard let self else { return }
+            self.screenshotWatcher.pauseChanged(wasPaused: wasPaused)
+            self.statusBarController?.setPaused(self.monitor.isPaused)
+            self.panelController?.viewModel.setMonitoringPaused(self.monitor.isPaused)
+        }
         screenshotWatcher.refresh()
         let excludedApps = ExcludedAppPreferences.load()
         monitor.updateExcludedApps(excludedApps)
@@ -83,6 +88,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         viewModel.onRecognizeText = { [weak self] item in
             self?.ocrController.recognize(item)
+        }
+        viewModel.onResumeMonitoring = { [weak self] in self?.monitor.isPaused = false }
+        // 理由は、いま見ている場所に出す。パネルを開いていればその中、閉じていればアイコンのそば
+        ocrController.onFailure = { [weak self] reason in
+            guard let self else { return }
+            if self.panelController.isShown {
+                self.panelController.viewModel.showNotice(reason)
+            } else {
+                self.statusBarController?.showNotice(reason)
+            }
         }
         viewModel.onToggleTemporaryMode = { [weak self] in
             self?.toggleTemporaryMode()
@@ -153,6 +168,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer.tolerance = 30
         RunLoop.main.add(timer, forMode: .common)
         retentionTimer = timer
+    }
+
+    @objc private func openSettings() {
+        // 起動に失敗して終わる途中では、まだ作られていない
+        settingsWindow?.show()
+    }
+
+    /// 起動中にアプリを開き直したとき。メニューバーのアイコンが隠れていても、
+    /// 設定（と、そこからの終了）にたどり着けるようにする
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return false
+    }
+
+    /// 保存していない編集があれば、終了してよいかを確かめる
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard panelController?.viewModel.hasUnsavedChanges == true else { return .terminateNow }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "変更を破棄して終了しますか？"
+        alert.informativeText = "編集中の内容が保存されていません。キャンセルしてパネルを開くと、続きから編集できます。"
+        let quitButton = alert.addButton(withTitle: "破棄して終了")
+        // ↩ の勢いで変更を捨てないよう、既定のボタンにしない
+        quitButton.hasDestructiveAction = true
+        quitButton.keyEquivalent = ""
+        alert.addButton(withTitle: "キャンセル")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -629,6 +629,19 @@ final class ImageEditorModel: ObservableObject {
         if selectedID != nil, selectedAnnotation == nil { deselect() }
     }
 
+    /// 閉じると失われる変更があるか。確定していない入力中の文字も含める
+    var hasUnsavedChanges: Bool {
+        guard editingImage != nil else { return false }
+        if hasRecordedChanges { return true }
+        guard let entry = imageTextEntry else { return false }
+        return imageText != (entry.retyping?.stroke.text ?? "")
+    }
+
+    /// 描き込み・トリミング・リサイズのどれかをしたか
+    private var hasRecordedChanges: Bool {
+        ImageEditRules.shouldSave(imageContent) || imageOutputSize != imageCropSize
+    }
+
     /// 保存の結果。閉じるかどうかと、即編集の後始末は呼び出し側（`PanelViewModel`）が決める
     enum SaveOutcome {
         /// 読み込み中・読み込みに失敗・書き出しに失敗。編集は開いたままにする
@@ -643,8 +656,12 @@ final class ImageEditorModel: ObservableObject {
     /// - Parameters:
     ///   - mode: 上書き（元のアイテムを書き換える）か、新規（元を残して増やす）か
     ///   - requiresUpdatedItem: 保存後のアイテムが見つからなければ失敗として扱うか（即編集で使う）
-    func save(mode: ImageSaveMode, requiresUpdatedItem: Bool) -> SaveOutcome {
+    func save(mode requestedMode: ImageSaveMode, requiresUpdatedItem: Bool) -> SaveOutcome {
         guard let item = editingImageItem else { return .kept }
+        // 編集している間に、保持期間切れなどで元の画像が消えていたら、上書きする先が無い。
+        // 新しい項目として残し、描き込みを失わないようにする
+        let isOriginalGone = !store.items.contains { $0.id == item.id }
+        let mode = isOriginalGone ? .addNew : requestedMode
         // 読み込み中と読み込みに失敗したときは、保存ボタンと同じく何もしない。
         // 閉じてしまうと、保存したつもりで何も残っていないことに気づけない
         guard editingImage != nil else { return .kept }
@@ -652,7 +669,7 @@ final class ImageEditorModel: ObservableObject {
         commitPendingInput()
         // 何も描いていなければ、どちらの保存でも履歴に触れずに閉じる。
         // 新規で増やしても元と同じ画像が並ぶだけで、探すときの邪魔にしかならない
-        guard let source = editingImage, (ImageEditRules.shouldSave(imageContent) || (imageOutputSize != imageCropSize)) else {
+        guard let source = editingImage, hasRecordedChanges else {
             return .unchanged
         }
 

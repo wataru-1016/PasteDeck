@@ -46,6 +46,10 @@ struct ItemCardView: View {
     @ObservedObject var viewModel: PanelViewModel
 
     @StateWrapper private var isHovering = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 選択の枠・番号・ピンの色。上部のチップと同じ配色から取り、青が 2 種類混ざらないようにする
+    private var colors: PaletteColors { PaletteColors.resolve(colorScheme) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,7 +67,9 @@ struct ItemCardView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(
-                    isSelected || markOrder != nil ? Color.accentColor : Color.primary.opacity(0.09),
+                    isSelected || markOrder != nil
+                        ? colors.accent
+                        : Color.primary.opacity(DisplayAccessibility.outlineOpacity(0.09)),
                     lineWidth: isSelected || markOrder != nil ? 2.5 : 1
                 )
         )
@@ -72,10 +78,12 @@ struct ItemCardView: View {
             radius: isHovering || isSelected ? 12 : 6,
             y: 4
         )
-        .offset(y: isHovering ? -2 : 0)
+        .offset(y: isHovering && !DisplayAccessibility.reducesMotion ? -2 : 0)
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .onHover { isHovering = $0 }
         .itemInteractions(item, viewModel: viewModel)
+        .contextMenu { ItemContextMenu(item: item, viewModel: viewModel) }
+        .itemAccessibility(item, isSelected: isSelected, markOrder: markOrder, viewModel: viewModel)
     }
 
     // MARK: - ヘッダー
@@ -85,9 +93,9 @@ struct ItemCardView: View {
             if let markOrder {
                 Text("\(markOrder)")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(colors.onTintText)
                     .frame(width: 20, height: 20)
-                    .background(Circle().fill(Color.accentColor))
+                    .background(Circle().fill(colors.accent))
             }
             // 押せるキーをカード自身に出しておく。ヒント欄に「⌘1〜9」とだけ書いても、
             // 何枚目が何番なのかは数えないと分からない
@@ -103,7 +111,7 @@ struct ItemCardView: View {
                 .frame(width: 17, height: 17)
             Text(item.sourceAppName ?? "不明なアプリ")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.readableSecondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
 
@@ -113,7 +121,7 @@ struct ItemCardView: View {
                 if item.isPinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 10))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(colors.accent)
                 }
                 Image(systemName: item.kind.symbolName)
                     .font(.system(size: 11, weight: .semibold))
@@ -140,12 +148,12 @@ struct ItemCardView: View {
                     .foregroundStyle(ItemKind.link.tint)
                 Text(item.preview)
                     .font(.system(size: 12))
-                    .foregroundStyle(ItemKind.link.tint)
+                    .foregroundStyle(ItemKind.link.textTint(in: colorScheme))
                     .lineLimit(4)
                 if let host = URL(string: item.preview)?.host {
                     Text(host)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.readableSecondary)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -170,7 +178,7 @@ struct ItemCardView: View {
             Text(ItemDisplay.metaLabel(for: item))
         }
         .font(.caption2)
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(Color.readableSecondary)
         .padding(.horizontal, 12)
         .frame(height: 26)
     }
@@ -242,17 +250,17 @@ private struct FileListBodyView: View {
             if urls.count > 2 {
                 Text("ほか \(urls.count - 2) 件")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
             }
             if let warning = FileLinkRules.warning(for: linkStatus) {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 9))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
                     Text(warning)
                         .lineLimit(2)
                 }
                 .font(.caption2)
-                .foregroundStyle(.orange)
             }
             if let firstURL = urls.first {
                 FileThumbnailView(

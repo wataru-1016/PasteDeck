@@ -13,6 +13,7 @@ final class ExcludedAppsSettingsModel: ObservableObject {
     }
 }
 
+/// 「プライバシー」タブのフォームに置く区切り。一覧はフォームの行として並べる
 struct ExcludedAppsSettingsView: View {
     @ObservedObject var model: ExcludedAppsSettingsModel
 
@@ -21,85 +22,64 @@ struct ExcludedAppsSettingsView: View {
     let onRemoveApp: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        Section {
+            if model.apps.isEmpty {
+                Text("除外アプリはまだ登録されていません")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(model.apps) { app in
+                    row(for: app)
+                }
+            }
+            addButtons
+        } header: {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("除外アプリ")
-                    .font(.system(size: 13, weight: .semibold))
                 Text("登録したアプリが前面にある間のコピーは履歴に残しません。")
-                    .font(.system(size: 12))
+                    .font(.callout)
+                    .fontWeight(.regular)
                     .foregroundStyle(.secondary)
             }
-
-            HStack(spacing: 8) {
-                Menu {
-                    if model.runningApps.isEmpty {
-                        Text("追加できる起動中アプリはありません")
-                    } else {
-                        ForEach(model.runningApps) { app in
-                            Button {
-                                onAddRunningApp(app)
-                            } label: {
-                                Label {
-                                    Text(app.name)
-                                } icon: {
-                                    Image(nsImage: AppIconProvider.icon(forBundleID: app.bundleID))
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("起動中のアプリから追加", systemImage: "plus.app")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if let statusMessage = model.statusMessage {
+                    WarningLabel(text: statusMessage)
                 }
-
-                Button("アプリを選択…", action: onChooseApps)
-                Spacer()
+                Text("パスワードマネージャーの秘匿コピーは、登録なしでも自動で除外されます。")
+                    .foregroundStyle(.secondary)
             }
-
-            listContent
-
-            if let statusMessage = model.statusMessage {
-                Label(statusMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Text("パスワードマネージャーの秘匿コピーは、登録なしでも自動で除外されます。")
-                .font(.callout)
-                .foregroundStyle(.tertiary)
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var listContent: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Group {
-            if model.apps.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "app.badge.checkmark")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(.quaternary)
-                    Text("除外アプリはまだ登録されていません")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("上のボタンから追加できます")
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(model.apps) { app in
-                            row(for: app)
+    private var addButtons: some View {
+        HStack(spacing: 8) {
+            Menu {
+                if model.runningApps.isEmpty {
+                    Text("追加できる起動中アプリはありません")
+                } else {
+                    ForEach(model.runningApps) { app in
+                        Button {
+                            onAddRunningApp(app)
+                        } label: {
+                            Label {
+                                Text(app.name)
+                            } icon: {
+                                Image(nsImage: AppIconProvider.icon(forBundleID: app.bundleID))
+                            }
                         }
                     }
-                    .padding(10)
                 }
+            } label: {
+                Label("起動中のアプリから追加", systemImage: "plus.app")
             }
+            .fixedSize()
+
+            Button("アプリを選択…", action: onChooseApps)
+            Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(shape.fill(Color.primary.opacity(0.02)))
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
     }
 
     private func row(for app: ExcludedApp) -> some View {
@@ -110,7 +90,6 @@ struct ExcludedAppsSettingsView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.name)
-                    .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                 Text(app.bundleID)
                     .font(.callout)
@@ -128,12 +107,7 @@ struct ExcludedAppsSettingsView: View {
             }
             .buttonStyle(.borderless)
             .help("除外を解除")
+            .accessibilityLabel("\(app.name) の除外を解除")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
     }
 }

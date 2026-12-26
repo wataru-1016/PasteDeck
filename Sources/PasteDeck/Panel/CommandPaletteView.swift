@@ -48,6 +48,7 @@ struct CommandPaletteView: View {
         // 自前の不透明なカードを持つため、ここより外に置いて従来の色のまま描かせる
         .foregroundStyle(colors.primaryText)
         .environment(\.paletteColors, colors)
+        .inactiveBehindOverlay(viewModel.isShowingOverlay)
         .background(background)
         .overlay(PanelEditorOverlay(viewModel: viewModel))
         .environment(\.paletteScale, scale)
@@ -64,10 +65,11 @@ struct CommandPaletteView: View {
         .onAppear { focusSearchField() }
     }
 
-    /// 外枠の色。ガラスは縁を自分で描くため、枠を重ねない（シークレットモードの印は残す）
+    /// 外枠の色。ガラスは縁を自分で描くため、枠を重ねない（シークレットモードの印は残す。
+    /// 「コントラストを上げる」がオンのときは、背後との境目が分かるように枠を引く）
     private var frameStrokeColor: Color {
         if viewModel.isTemporaryMode { return colors.temporaryModeText.opacity(0.7) }
-        return style.usesGlassBase ? .clear : colors.frameStroke
+        return style.usesGlassBase && !DisplayAccessibility.increasesContrast ? .clear : colors.frameStroke
     }
 
     /// 地の面。ガラスの土台を使わないときは、ぼかしの上にほぼ不透明の色を重ね、
@@ -108,9 +110,12 @@ struct CommandPaletteView: View {
         }
     }
 
-    /// シークレットモードと複数選択の帯
+    /// 一時停止・シークレットモード・複数選択の帯
     @ViewBuilder
     private var statusBands: some View {
+        if viewModel.isMonitoringPaused {
+            MonitoringPausedBanner(viewModel: viewModel, isCompact: style.isCompactLayout)
+        }
         if viewModel.isTemporaryMode {
             TemporaryModeBanner(viewModel: viewModel, isCompact: style.isCompactLayout)
         }
@@ -238,7 +243,7 @@ struct CommandPaletteView: View {
             .onChange(of: viewModel.selectedID) {
                 guard let id = viewModel.selectedID else { return }
                 // 位置を指定しないと、選んだ行が見える最小限だけ動かす
-                withAnimation(.easeOut(duration: 0.12)) {
+                withAnimation(DisplayAccessibility.motion(.easeOut(duration: 0.12))) {
                     proxy.scrollTo(id)
                 }
             }

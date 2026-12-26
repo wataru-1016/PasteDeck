@@ -20,71 +20,71 @@ final class ShortcutSettingsModel: ObservableObject {
     }
 }
 
+/// 「操作」タブのフォームに置く区切り。行の枠はフォームに任せる
 struct ShortcutSettingsView: View {
     @ObservedObject var model: ShortcutSettingsModel
 
     let onStartRecording: (HotkeyAction) -> Void
     let onReset: (HotkeyAction) -> Void
 
-    private static let keycapFontSize: Double = 18
+    private static let keycapFontSize: Double = 13
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 8) {
-                ForEach(HotkeyAction.allCases, id: \.self) { action in
-                    row(for: action)
-                }
+        Section {
+            ForEach(HotkeyAction.allCases, id: \.self) { action in
+                row(for: action)
             }
-
+        } header: {
+            Text("ショートカット")
+        } footer: {
             status
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    /// 1 つの action の行。記録中は枠を強調して「ここが変わる」ことを示す
+    /// 1 つの action の行。記録中はキーの枠を強調して「ここが変わる」ことを示す
     private func row(for action: HotkeyAction) -> some View {
         let isRecording = model.recordingAction == action
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let shortcut = model.shortcut(for: action)
         return HStack(spacing: 12) {
             Text(action.displayName)
-                .font(.system(size: 13, weight: .medium))
             Spacer()
             KeycapView(
-                key: shortcut.displayString,
+                key: isRecording ? "キーを入力…" : shortcut.displayString,
                 fontSize: Self.keycapFontSize,
                 minWidth: 0
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: Self.keycapFontSize * 0.42, style: .continuous)
+                    .stroke(isRecording ? Color.accentColor : Color.clear, lineWidth: 2)
+            )
+            // 行のクリックでも始められるが、キーボードと読み上げでも変えられるようボタンを置く
+            Button("変更") { onStartRecording(action) }
+                .disabled(isRecording)
+                .accessibilityLabel("\(action.displayName)のショートカットを変更")
+                .accessibilityValue(shortcut.displayString)
             Button("初期設定に戻す") { onReset(action) }
+                .accessibilityLabel("\(action.displayName)のショートカットを初期設定に戻す")
                 .disabled(shortcut == action.defaultShortcut)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(shape.fill(Color.primary.opacity(isRecording ? 0.05 : 0.02)))
-        .overlay(
-            shape.strokeBorder(
-                isRecording ? Color.accentColor : Color.primary.opacity(0.12),
-                lineWidth: isRecording ? 2 : 1
-            )
-        )
-        .contentShape(shape)
+        .contentShape(Rectangle())
         .onTapGesture { onStartRecording(action) }
     }
 
     @ViewBuilder
     private var status: some View {
         if let errorMessage = model.errorMessage {
-            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(.red)
+            WarningLabel(text: errorMessage, tint: .red)
+                .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let action = model.recordingAction {
             Text("「\(action.displayName)」の新しいキーを押してください（⌘ ⌃ ⌥ のいずれかを含む組み合わせ）")
-                .font(.system(size: 12))
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("変更したい行をクリックしてください。")
-                .font(.system(size: 12))
+            Text("「変更」を押してから、新しいキーを押してください。")
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -18,6 +18,15 @@ final class OCRController {
 
     /// アイコン状態の通知先。StatusBarController が後から刺す
     var onStatusChange: ((StatusIconState) -> Void)?
+    /// 読み取れなかった理由の通知先。音とアイコンだけでは、何を直せばよいか分からないため
+    var onFailure: ((String) -> Void)?
+
+    private static let busyReason = "前の読み取りが終わるまでお待ちください。"
+    private static let noTextReason = "文字が見つかりませんでした。"
+    private static let unreadableImageReason = "画像を読み込めませんでした。"
+    private static let captureFailedReason = "画面を取り込めませんでした。もう一度お試しください。"
+    private static let permissionReason =
+        "画面収録が許可されていないため、読み取れません。「設定…」>「プライバシー」から許可してください。"
 
     /// 読み取り中の多重起動を、⇧⌘7 と ⌘R の両方の経路でまとめて防ぐ。
     /// メニュー項目を押させないための判定にも使う
@@ -31,7 +40,11 @@ final class OCRController {
 
     /// ⇧⌘7 とメニューから。範囲を選ばせて読み取る
     func capture() {
-        guard !isWorking else { NSSound.beep(); return }
+        guard !isWorking else {
+            NSSound.beep()
+            onFailure?(Self.busyReason)
+            return
+        }
         isWorking = true
         onStatusChange?(.working)
 
@@ -47,7 +60,11 @@ final class OCRController {
 
     /// 履歴の画像カードから（⌘R）。画面収録の許可も screencapture も要らない
     func recognize(_ item: ClipboardItem) {
-        guard !isWorking else { NSSound.beep(); return }
+        guard !isWorking else {
+            NSSound.beep()
+            onFailure?(Self.busyReason)
+            return
+        }
         guard item.kind == .image else { return }
         isWorking = true
         onStatusChange?(.working)
@@ -63,7 +80,7 @@ final class OCRController {
                 guard let self else { return }
                 guard let image else {
                     Log.error("履歴の画像を読み込めませんでした: \(item.id)")
-                    self.finish(.failed)
+                    self.fail(Self.unreadableImageReason)
                     return
                 }
                 self.recognizeAndDeliver(image)
@@ -78,10 +95,15 @@ final class OCRController {
         case .captured(let image):
             recognizeAndDeliver(image)
         case .cancelled:
+            // 許可が無いときも、画像が作られずにここへ来る。黙って戻ると、壊れているように見える
+            guard CGPreflightScreenCaptureAccess() else {
+                fail(Self.permissionReason)
+                return
+            }
             // esc で閉じただけ。音も表示も出さずに戻る
             finish(nil)
         case .failed:
-            finish(.failed)
+            fail(Self.captureFailedReason)
         }
     }
 
@@ -94,7 +116,7 @@ final class OCRController {
         Self.recognizeInBackground(image, format: format, shouldPolish: shouldPolish) { [weak self] text in
             guard let self else { return }
             guard let text else {
-                self.finish(.failed)
+                self.fail(Self.noTextReason)
                 return
             }
             self.deliver(text)
@@ -135,7 +157,7 @@ final class OCRController {
     /// クリップボードへ書き、そのうえで履歴に 1 件だけ残す
     private func deliver(_ text: String) {
         guard !text.isEmpty else {
-            finish(.failed)
+            fail(Self.noTextReason)
             return
         }
         let pasteboard = NSPasteboard.general
@@ -149,6 +171,12 @@ final class OCRController {
             sourceAppName: Self.sourceAppName
         ))
         finish(.succeeded)
+    }
+
+    /// 失敗として終え、理由を伝える
+    private func fail(_ reason: String) {
+        finish(.failed)
+        onFailure?(reason)
     }
 
     /// 後始末。`nil` はキャンセルで、音も表示も出さずに待機へ戻す

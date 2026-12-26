@@ -195,4 +195,63 @@ func runHistoryStoreTests(_ t: TestHarness) {
         )
         t.expect(store2.items.map(\.preview) == ["recent"], "期限切れは起動時に整理される")
     }
+
+    t.run("削除した項目を、元の位置とピン留めと中身のまま戻せる") { t in
+        let persistence = try makeTempPersistence()
+        let store = HistoryStore(persistence: persistence)
+        ["a", "b", "c"].forEach { store.ingest(textContent($0)) }
+        let target = store.items[1]
+        store.togglePin(target.id)
+
+        let deleted = try t.require(store.delete(target.id), "消した項目が返る")
+        t.expect(store.items.map(\.preview) == ["c", "a"], "一覧から消える")
+        t.expect(store.flavors(for: target.id) == nil, "実データもディスクから消える")
+
+        t.expect(store.restore(deleted) == target.id, "戻した項目の ID が返る")
+        t.expect(store.items.map(\.preview) == ["c", "b", "a"], "元の位置に戻る")
+        t.expect(store.items[1].isPinned, "ピン留めも戻る")
+        t.expect(store.flavors(for: target.id)?[CaptureRules.plainTextType] == Data("b".utf8), "中身も戻る")
+        t.expect(persistence.loadIndex().map(\.preview) == ["c", "b", "a"], "保存済みの一覧にも戻る")
+    }
+
+    t.run("続けて削除した項目を、新しい順に戻すと元の並びになる") { t in
+        let store = HistoryStore(persistence: try makeTempPersistence())
+        ["a", "b", "c"].forEach { store.ingest(textContent($0)) }
+        let first = try t.require(store.delete(store.items[2].id), "a を消す")
+        let second = try t.require(store.delete(store.items[1].id), "b を消す")
+        _ = store.restore(second)
+        _ = store.restore(first)
+        t.expect(store.items.map(\.preview) == ["c", "b", "a"], "末尾の項目も元の位置に戻る")
+    }
+
+    t.run("削除後に同じ内容をコピーし直していたら、二重にせずピン留めだけ引き継ぐ") { t in
+        let store = HistoryStore(persistence: try makeTempPersistence())
+        store.ingest(textContent("a"))
+        store.togglePin(store.items[0].id)
+        let deleted = try t.require(store.delete(store.items[0].id), "消した項目が返る")
+        store.ingest(textContent("a"))
+        t.expect(store.restore(deleted) == store.items[0].id, "コピーし直した項目の ID が返る")
+        t.expect(store.items.count == 1 && store.items[0].isPinned, "1 件のままピン留めになる")
+    }
+
+    t.run("シークレットモードをまたいだ項目は戻さない") { t in
+        let store = HistoryStore(persistence: try makeTempPersistence())
+        store.ingest(textContent("通常"))
+        let normal = try t.require(store.delete(store.items[0].id), "通常の項目を消す")
+        store.beginTemporaryMode()
+        t.expect(store.restore(normal) == nil && store.items.isEmpty, "通常の項目はシークレットに入らない")
+
+        store.ingest(textContent("秘密"))
+        let secret = try t.require(store.delete(store.items[0].id), "シークレットの項目を消す")
+        t.expect(store.restore(secret) != nil, "同じモードの中では戻せる")
+        t.expect(store.flavors(for: secret.item.id) != nil, "メモリ上の中身も戻る")
+        let again = try t.require(store.delete(secret.item.id), "もう一度消す")
+        store.endTemporaryMode()
+        t.expect(store.restore(again) == nil && store.items.isEmpty, "シークレットの項目は通常に入らない")
+    }
+
+    t.run("無い項目を削除しても何も返らない") { t in
+        let store = HistoryStore(persistence: try makeTempPersistence())
+        t.expect(store.delete(UUID()) == nil, "nil が返る")
+    }
 }

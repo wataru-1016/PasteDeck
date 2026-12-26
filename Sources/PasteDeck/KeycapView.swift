@@ -29,7 +29,7 @@ struct KeycapView: View {
             Text(key)
                 .font(.system(size: scaledFontSize, weight: .medium, design: .monospaced))
                 .foregroundStyle(color.map { AnyShapeStyle($0) }
-                                 ?? paletteStyle(palette?.secondaryText, else: .secondary))
+                                 ?? paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
         }
     }
 

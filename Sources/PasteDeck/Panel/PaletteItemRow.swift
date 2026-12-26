@@ -17,13 +17,16 @@ struct PaletteItemRow: View {
     /// アイコンと要約の位置がずれないようにする
     private static let keyColumnWidth: CGFloat = 32
     private static let cornerRadius: CGFloat = 8
+    private static let selectionBarSize = CGSize(width: 4, height: 28)
 
     @StateWrapper private var isHovering = false
     @Environment(\.paletteColors) private var palette
     @Environment(\.paletteScale) private var scale
 
-    /// 行はパレットの中でしか使わないが、念のため色が渡っていないときはライトの配色で描く
-    private var colors: PaletteColors { palette ?? .light }
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 行はパレットの中でしか使わないが、念のため色が渡っていないときは外観に合わせて引く
+    private var colors: PaletteColors { palette ?? .resolve(colorScheme) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius * scale, style: .continuous)
@@ -50,6 +53,7 @@ struct PaletteItemRow: View {
         .padding(.horizontal, 8 * scale)
         .frame(height: Self.rowHeight * scale)
         .background(shape.fill(backgroundColor))
+        .overlay(alignment: .leading) { selectionBar }
         .overlay(
             shape.stroke(
                 markOrder != nil ? colors.accent : Color.clear,
@@ -60,6 +64,8 @@ struct PaletteItemRow: View {
         .contentShape(shape)
         .onHover { isHovering = $0 }
         .itemInteractions(item, viewModel: viewModel)
+        .contextMenu { ItemContextMenu(item: item, viewModel: viewModel) }
+        .itemAccessibility(item, isSelected: isSelected, markOrder: markOrder, viewModel: viewModel)
     }
 
     private var backgroundColor: Color {
@@ -69,6 +75,17 @@ struct PaletteItemRow: View {
     }
 
     // MARK: - 部品
+
+    /// 選択中の行の左端に出す線。面の色が薄いため、選んでいる行をこの線で見分けられるようにする
+    @ViewBuilder
+    private var selectionBar: some View {
+        if isSelected {
+            Capsule()
+                .fill(colors.accent)
+                .frame(width: Self.selectionBarSize.width * scale, height: Self.selectionBarSize.height * scale)
+                .padding(.leading, 2 * scale)
+        }
+    }
 
     private var keyColumn: some View {
         // 押せるキーを行自身に出しておく。ヒント欄に「⌘1〜9」とだけ書いても、

@@ -20,7 +20,7 @@ struct PanelSearchField: View {
         HStack(spacing: 6 * scale) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12 * scale, weight: .medium))
-                .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+                .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
             TextField("検索…", text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13 * scale))
@@ -70,11 +70,11 @@ struct KindFilterBar: View {
                 Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.06))
             )
             if showsKeyHint {
-                KeycapView(key: "Tab", fontSize: 10, isFramed: false)
+                KeycapView(key: KeyboardNavigation.kindFilterKey, fontSize: 10, isFramed: false)
                     .accessibilityHidden(true)
             }
         }
-        .help("種別で絞り込み（Tab / ⇧Tab）")
+        .help("種別で絞り込み（\(KeyboardNavigation.kindFilterKey) / \(KeyboardNavigation.reverseKindFilterKey)）")
     }
 
     private func kindChip(kind: ItemKind?, title: String, tint: Color) -> some View {
@@ -89,10 +89,12 @@ struct KindFilterBar: View {
                 .background(
                     Capsule().fill(isSelected ? tint : Color.clear)
                 )
-                .foregroundStyle(isSelected ? (palette?.onTintText ?? Color.white) : (palette?.secondaryText ?? Color.secondary))
+                .foregroundStyle(isSelected ? (palette?.onTintText ?? Color.white) : (palette?.secondaryText ?? Color.readableSecondary))
         }
         .buttonStyle(.plain)
         .fixedSize()
+        // 選択中かどうかは色でしか示していないため、読み上げにも伝える
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -139,11 +141,12 @@ struct PinnedFilterChip: View {
                 )
                 .foregroundStyle(viewModel.pinnedOnly
                                  ? (palette?.onTintText ?? Color.white)
-                                 : (palette?.secondaryText ?? Color.secondary))
+                                 : (palette?.secondaryText ?? Color.readableSecondary))
         }
         .buttonStyle(.plain)
         // アイコンだけのときも、読み上げで何のボタンか分かるようにする
         .accessibilityLabel("ピン留め")
+        .accessibilityValue(viewModel.pinnedOnly ? "オン" : "オフ")
         // キーの表示だけでは「押すと何が起きるか」までは分からないため、
         // 動作の説明はツールチップに残す
         .help("ピン留めした項目だけを表示（⇧⌘P）")
@@ -191,7 +194,7 @@ struct TemporaryModeChip: View {
                 )
                 .foregroundStyle(isOn
                                  ? (palette?.onTintText ?? Color.white)
-                                 : (palette?.secondaryText ?? Color.secondary))
+                                 : (palette?.secondaryText ?? Color.readableSecondary))
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -212,7 +215,7 @@ struct VisibleCountLabel: View {
         Text("\(viewModel.visible.count) 件")
             .font(.system(size: 13 * scale, weight: .medium))
             .monospacedDigit()
-            .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+            .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
             .fixedSize()
     }
 }
@@ -255,6 +258,39 @@ struct TemporaryModeBanner: View {
     }
 }
 
+/// 監視を一時停止中であることを知らせる帯
+struct MonitoringPausedBanner: View {
+    @ObservedObject var viewModel: PanelViewModel
+    /// 狭い窓（コンパクトパレット）か。`TemporaryModeBanner` と同じ理由で短い文にする
+    var isCompact = false
+    @Environment(\.paletteColors) private var palette
+    @Environment(\.paletteScale) private var scale
+
+    var body: some View {
+        HStack(spacing: 8 * scale) {
+            Image(systemName: "pause.circle.fill")
+                .font(.system(size: 12 * scale))
+                .foregroundStyle(palette?.imageTint ?? Color.orange)
+                .accessibilityHidden(true)
+            Text(isCompact ? "監視を一時停止中" : "監視を一時停止中 — コピーしても履歴に残りません")
+                .font(.caption(scale: scale).weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 8 * scale)
+            Button("再開") { viewModel.resumeMonitoring() }
+                .buttonStyle(.plain)
+                .font(.caption(scale: scale).weight(.semibold))
+                .padding(.horizontal, 8 * scale)
+                .padding(.vertical, 2 * scale)
+                .background(Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.08)))
+                .fixedSize()
+                .accessibilityLabel("監視を再開")
+        }
+        .padding(.horizontal, 20 * scale)
+        .padding(.vertical, 4 * scale)
+        .background((palette?.imageTint ?? Color.orange).opacity(0.12))
+    }
+}
+
 /// 複数選択の件数と、まとめ操作の結果を出す帯
 struct SelectionStatusBar: View {
     @ObservedObject var viewModel: PanelViewModel
@@ -282,7 +318,8 @@ struct SelectionStatusBar: View {
                      : "\(viewModel.markedIDs.count) 件選択中（↩ まとめて貼り付け / ⌘C コピー / esc 解除）")
             }
             Spacer(minLength: 4 * scale)
-            Button("解除") { viewModel.clearMarks() }
+            // 案内だけが出ているときは、解除するものが無い
+            Button(viewModel.markedIDs.isEmpty ? "閉じる" : "解除") { viewModel.clearMarks() }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: isCompact, vertical: false)
                 .layoutPriority(isCompact ? 1 : 0)
@@ -315,7 +352,13 @@ struct PanelHintBar: View {
                         Text("修飾キーを離して貼り付け　esc 中止")
                             .font(.system(size: 12 * scale, weight: .medium))
                     } else {
-                        KeyHintsView(alternatePaste: viewModel.alternatePaste, style: viewModel.panelStyle)
+                        KeyHintsView(
+                            alternatePaste: viewModel.alternatePaste,
+                            style: viewModel.panelStyle,
+                            canUndoDelete: viewModel.canUndoDelete,
+                            canEdit: viewModel.canEditSelected,
+                            canRecognizeText: viewModel.canRecognizeSelected
+                        )
                     }
                 }
                     .padding(.horizontal, 20 * scale)
@@ -358,14 +401,14 @@ struct PanelEmptyState: View {
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: .quaternary))
             Text(message.title)
                 .font(.system(size: 14 * scale, weight: .medium))
-                .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+                .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
                 .multilineTextAlignment(isCompact ? .center : .leading)
                 .lineLimit(isCompact ? 2 : nil)
                 .padding(.horizontal, isCompact ? 16 * scale : 0)
             if let subtitle = message.subtitle {
                 Text(subtitle)
                     .font(.caption(scale: scale))
-                    .foregroundStyle(paletteStyle(palette?.secondaryText, else: .tertiary))
+                    .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
             }
             if hasActiveFilter {
                 Button("絞り込みを解除") {
@@ -388,6 +431,17 @@ struct PanelEditorOverlay: View {
     @ObservedObject var viewModel: PanelViewModel
 
     var body: some View {
+        ZStack {
+            currentOverlay
+                .accessibilityHidden(viewModel.isConfirmingDiscard)
+            if viewModel.isConfirmingDiscard {
+                DiscardConfirmation(viewModel: viewModel)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var currentOverlay: some View {
         if viewModel.editingItem != nil {
             TextEditorOverlay(viewModel: viewModel)
         } else if viewModel.isImageEditing {
@@ -413,53 +467,6 @@ struct PanelBackground: View {
 }
 
 // MARK: - 履歴 1 件分の操作
-
-/// ポインタを合わせたときに出す操作ボタン（コピー・プレビュー・ピン・削除）
-struct ItemHoverActions: View {
-    let item: ClipboardItem
-    @ObservedObject var viewModel: PanelViewModel
-    @Environment(\.paletteColors) private var palette
-    @Environment(\.paletteScale) private var scale
-
-    var body: some View {
-        HStack(spacing: 6 * scale) {
-            Button { viewModel.copy(item) } label: {
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 10 * scale, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help("コピー")
-
-            Button {
-                viewModel.beginPreview(item)
-            } label: {
-                Image(systemName: "eye")
-                    .font(.system(size: 10 * scale, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help("プレビュー（Space / ⌘Y）")
-
-            Button {
-                viewModel.togglePin(item)
-            } label: {
-                Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                    .font(.system(size: 10 * scale, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help(item.isPinned ? "ピンを外す" : "ピン留め")
-
-            Button {
-                viewModel.delete(item)
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 10 * scale, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .help("削除")
-        }
-        .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
-    }
-}
 
 /// カードと行に共通のマウス操作（クリックで選択、⌘クリックで複数選択、
 /// ダブルクリックで貼り付け、掴んでドラッグで書き出し）

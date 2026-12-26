@@ -1,3 +1,4 @@
+import AppKit
 import PasteCore
 import SwiftUI
 
@@ -12,12 +13,14 @@ import SwiftUI
 /// コントラスト比は、地の面（`background` を `backgroundOpacity` で重ねたもの）の背後が
 /// 真っ黒・真っ白のどちらでも下回らない最小値。WCAG 2 の相対輝度で計算した。
 /// 目安は本文 12:1 以上、補助の文字・ラベル・アイコン 4.5:1 以上
-/// - ライト: 本文 14.2（選択中の行の上で 12.1）、補助 6.2（同 5.3）、
-///   青 5.8 / 紫 6.8 / 橙 5.7 / 緑 6.0（同 4.9〜5.8）、選択チップの白文字 6.8〜8.1、
-///   種別の札 4.8〜5.6、キー表示 16.3
-/// - ダーク: 本文 15.3（選択中の行の上で 12.2）、補助 6.9（同 5.5）、
-///   青 6.6 / 紫 6.9 / 橙 8.3 / 緑 8.0（同 5.3〜6.6）、選択チップの濃い文字 7.4〜9.2、
-///   種別の札 4.9〜5.9、キー表示 11.2
+/// - ライト: 本文 14.2、補助 6.2、青 5.8 / 紫 6.8 / 橙 5.7 / 緑 6.0、
+///   選択チップの白文字 6.8〜8.1、種別の札 4.8〜5.6、キー表示 16.3
+/// - ダーク: 本文 15.3、補助 6.9、青 6.6 / 紫 6.9 / 橙 8.3 / 緑 8.0、
+///   選択チップの濃い文字 7.4〜9.2、種別の札 4.9〜5.9、キー表示 11.2
+///
+/// アクセント（選択中の行・選択中のチップ・ピン）は、システム設定のアクセントカラーから作る。
+/// 黄や緑はそのままでは読めないため、`ReadableColorRules` で 4.5:1 に届く濃さへ直す。
+/// 「コントラストを上げる」がオンのときは 7:1 を目安にし、枠線も濃くする
 ///
 /// 下端バーは、ガラスの土台のときだけ、ガラスに載る部分と帯にこの配色を使う。カードと、
 /// macOS 26 より前の下端バーには使わない（`paletteColors` が nil のときは従来の色のまま）
@@ -25,50 +28,60 @@ struct PaletteColors {
     /// ガラスの土台に、地の色を重ねる濃さ。ガラス自体の明るさの調整を含めない単純な重ね合わせの計算で、
     /// 背後が真っ黒・真っ白でも本文の色が 4.5:1 を下回らない（ライト 5.8・ダーク 4.7）。
     /// 補助の文字の色は 2.1:1 まで落ちるため、ガラスの上では使わない（`onGlass`）
-    static let glassTintOpacity: Double = 0.62
+    static var glassTintOpacity: Double { DisplayAccessibility.increasesContrast ? 0.92 : 0.62 }
+
+    /// 文字とアイコンに要る比。後ろは「コントラストを上げる」がオンのとき
+    private static let minimumRatio: Double = 4.5
+    private static let increasedMinimumRatio: Double = 7
+
+    /// 選択中の行に敷くアクセントの色の濃さ。システムのどのアクセントカラーでも、行の上の
+    /// 補助の文字と種別の色が 4.5:1 を下回らない上限に近い値（最小 4.7。左端の線は 3.4）
+    private static let selectedRowFillOpacity: Double = 0.14
 
     /// 地の面の色と不透明度。下にぼかし（material）を敷いたうえで重ねる
     let background: Color
-    let backgroundOpacity: Double
+    private(set) var backgroundOpacity: Double
     /// 本文（行の要約・検索欄の文字・右ペインの本文）
-    let primaryText: Color
+    private(set) var primaryText: Color
     /// 補助の文字・ラベル・アイコン（アプリ名・時刻・件数・未選択のチップ・キーヒントの説明）
     private(set) var secondaryText: Color
     /// 色の面（選択中のチップ・複数選択の番号）の上に載せる文字
     let onTintText: Color
     /// 区切り線とダイアログの外枠
-    let separator: Color
-    let frameStroke: Color
+    private(set) var separator: Color
+    private(set) var frameStroke: Color
     /// チップや札など控えめな操作部品の面と枠
-    let controlFill: Color
-    let controlStroke: Color
+    private(set) var controlFill: Color
+    private(set) var controlStroke: Color
     /// 検索欄の面と枠。ライトは地より明るく、ダークは地より暗くして浮かせる
     let searchFill: Color
-    let searchStroke: Color
-    /// 選択中の行とポインタを合わせた行の面。地よりわずかに濃く（ダークは明るく）する
-    let selectedRowFill: Color
-    let hoverRowFill: Color
+    private(set) var searchStroke: Color
+    /// 選択中の行の面。アクセントの色を薄く敷く。濃く塗ると種別の色分けと補助の文字が
+    /// 読みにくくなるため、選択は行の左端の線（`accent`）と合わせて示す
+    private(set) var selectedRowFill: Color
+    /// ポインタを合わせた行の面。地よりわずかに濃く（ダークは明るく）する
+    private(set) var hoverRowFill: Color
     /// 右ペインの本文を囲むカードの面と枠
     let cardFill: Color
-    let cardStroke: Color
+    private(set) var cardStroke: Color
     /// キー表示（⌘1・Tab・⇧⌘P・下部のキーヒント）の面と枠
     let keycapFill: Color
     let keycapStroke: Color
-    /// アクセント（選択中のチップ・ピン・アイコン）。利用者のアクセント色ではなく、
-    /// 地に対して比を確かめた青を使う
-    let accent: Color
+    /// アクセント（選択中のチップ・ピン・アイコン）。利用者のアクセント色を、
+    /// 地に対して読める濃さに直したもの
+    private(set) var accent: Color
     /// 種別ごとの色（テキスト・リンク・画像・ファイル）。システムの色は明るい地で薄すぎ、
     /// 暗い地で濃すぎるため、外観ごとに比を確かめた値を持つ
-    let textTint: Color
-    let linkTint: Color
-    let imageTint: Color
-    let fileTint: Color
+    private(set) var textTint: Color
+    private(set) var linkTint: Color
+    private(set) var imageTint: Color
+    private(set) var fileTint: Color
     /// 種別の札の下地。札の文字は種別の色、下地はその色をこの不透明度で敷く
     let kindBadgeFillOpacity: Double
     /// シークレットモードの帯と、複数選択の帯
-    let temporaryModeText: Color
+    private(set) var temporaryModeText: Color
     let temporaryModeFill: Color
-    let selectionBarFill: Color
+    private(set) var selectionBarFill: Color
 
     func tint(for kind: ItemKind) -> Color {
         switch kind {
@@ -87,12 +100,84 @@ struct PaletteColors {
         return colors
     }
 
+    /// 同じ条件の配色を何度も計算しないための控え。メインスレッドからだけ使う
+    private struct CacheKey: Hashable {
+        let isDark: Bool
+        let accent: ReadableRGB
+        let increasesContrast: Bool
+    }
+    private static var cache: [CacheKey: PaletteColors] = [:]
+
+    /// 外観・アクセントカラー・「コントラストを上げる」に合わせた配色
     static func resolve(_ scheme: ColorScheme) -> PaletteColors {
-        scheme == .dark ? .dark : .light
+        let key = CacheKey(
+            isDark: scheme == .dark,
+            accent: systemAccent(isDark: scheme == .dark),
+            increasesContrast: DisplayAccessibility.increasesContrast
+        )
+        if let cached = cache[key] { return cached }
+        let base = key.isDark ? dark : light
+        let contrasted = key.increasesContrast ? base.withIncreasedContrast(isDark: key.isDark) : base
+        let resolved = contrasted.withAccent(key)
+        cache[key] = resolved
+        return resolved
+    }
+
+    private static func systemAccent(isDark: Bool) -> ReadableRGB {
+        var accent = ReadableRGB(hex: 0x007AFF)
+        NSAppearance(named: isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            guard let color = NSColor.controlAccentColor.usingColorSpace(.sRGB) else { return }
+            accent = ReadableRGB(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent)
+        }
+        return accent
+    }
+
+    private static func backgroundRGB(isDark: Bool) -> ReadableRGB {
+        ReadableRGB(hex: isDark ? 0x1C1C1E : 0xF5F5F7)
+    }
+
+    private func withAccent(_ key: CacheKey) -> PaletteColors {
+        let ratio = key.increasesContrast ? Self.increasedMinimumRatio : Self.minimumRatio
+        var colors = self
+        colors.accent = Self.color(ReadableColorRules.adjusted(
+            key.accent, against: Self.backgroundRGB(isDark: key.isDark), minimumRatio: ratio
+        ))
+        colors.selectedRowFill = colors.accent.opacity(Self.selectedRowFillOpacity)
+        colors.selectionBarFill = colors.accent.opacity(key.isDark ? 0.14 : 0.10)
+        return colors
+    }
+
+    /// 「コントラストを上げる」がオンのときの配色。文字と種別の色を濃くし、地を透かさず、枠線を濃くする
+    private func withIncreasedContrast(isDark: Bool) -> PaletteColors {
+        let line = isDark ? Color.white : Color.black
+        func tint(light: UInt32, dark: UInt32) -> Color {
+            Self.color(ReadableColorRules.adjusted(
+                ReadableRGB(hex: isDark ? dark : light),
+                against: Self.backgroundRGB(isDark: isDark),
+                minimumRatio: Self.increasedMinimumRatio
+            ))
+        }
+        var colors = self
+        colors.backgroundOpacity = 1
+        colors.primaryText = line
+        colors.secondaryText = Self.rgb(isDark ? 0xE2E2E8 : 0x2E2E33)
+        colors.separator = line.opacity(0.55)
+        colors.frameStroke = line.opacity(0.55)
+        colors.controlFill = line.opacity(isDark ? 0.16 : 0.10)
+        colors.controlStroke = line.opacity(0.55)
+        colors.searchStroke = line.opacity(0.6)
+        colors.hoverRowFill = line.opacity(0.12)
+        colors.cardStroke = line.opacity(0.55)
+        colors.textTint = tint(light: 0x0A56B8, dark: 0x5DB0FF)
+        colors.linkTint = tint(light: 0x7027B0, dark: 0xC49BFF)
+        colors.imageTint = tint(light: 0x964200, dark: 0xFFAE4A)
+        colors.fileTint = tint(light: 0x17652B, dark: 0x5CD27A)
+        colors.temporaryModeText = tint(light: 0x6A23A8, dark: 0xCDA6FF)
+        return colors
     }
 
     /// ライト: Paco と同じく明るい地に濃い文字
-    static let light = PaletteColors(
+    private static let light = PaletteColors(
         background: rgb(0xF5F5F7),
         backgroundOpacity: 0.96,
         primaryText: rgb(0x1D1D1F),
@@ -104,7 +189,7 @@ struct PaletteColors {
         controlStroke: Color.black.opacity(0.14),
         searchFill: Color.white.opacity(0.85),
         searchStroke: Color.black.opacity(0.16),
-        selectedRowFill: Color.black.opacity(0.07),
+        selectedRowFill: rgb(0x0A56B8).opacity(selectedRowFillOpacity),
         hoverRowFill: Color.black.opacity(0.035),
         cardFill: Color.white.opacity(0.70),
         cardStroke: Color.black.opacity(0.12),
@@ -122,7 +207,7 @@ struct PaletteColors {
     )
 
     /// ダーク: ライトの反転。ほぼ不透明の濃い地に明るい文字
-    static let dark = PaletteColors(
+    private static let dark = PaletteColors(
         background: rgb(0x1C1C1E),
         backgroundOpacity: 0.96,
         primaryText: .white,
@@ -134,7 +219,7 @@ struct PaletteColors {
         controlStroke: Color.white.opacity(0.16),
         searchFill: Color.black.opacity(0.30),
         searchStroke: Color.white.opacity(0.20),
-        selectedRowFill: Color.white.opacity(0.075),
+        selectedRowFill: rgb(0x5DB0FF).opacity(selectedRowFillOpacity),
         hoverRowFill: Color.white.opacity(0.04),
         cardFill: Color.black.opacity(0.18),
         cardStroke: Color.white.opacity(0.12),
@@ -153,12 +238,11 @@ struct PaletteColors {
 
     /// 0xRRGGBB を sRGB の色にする
     private static func rgb(_ hex: UInt32) -> Color {
-        Color(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255
-        )
+        color(ReadableRGB(hex: hex))
+    }
+
+    private static func color(_ value: ReadableRGB) -> Color {
+        Color(.sRGB, red: value.red, green: value.green, blue: value.blue)
     }
 }
 

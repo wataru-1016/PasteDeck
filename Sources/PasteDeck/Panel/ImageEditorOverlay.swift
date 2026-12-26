@@ -234,18 +234,20 @@ struct ImageEditorOverlay: View {
     }
 
     private func cancelButton(showsKey: Bool) -> some View {
-        Button { viewModel.cancelEditing() } label: {
+        Button { viewModel.requestCancelEditing() } label: {
             buttonLabel("キャンセル", key: showsKey ? Self.cancelKey : nil, isKeyActive: isCancelKeyActive)
         }
         .fixedSize()
-        .help("編集を破棄して閉じます（\(Self.cancelKey)）")
+        .help("編集をやめて閉じます（\(Self.cancelKey)）")
         .accessibilityLabel("キャンセル")
     }
 
     private func saveButtons(showsKeys: Bool) -> some View {
         HStack(spacing: 8) {
-            saveButton(.addNew, showsKey: showsKeys)
             saveButton(.overwrite, showsKey: showsKeys)
+            // 目立たせるのは、元の画像が残る新規保存のほうにする。上書きは取り消せないため、
+            // 文字を読まずに押されやすい目立つボタンにはしない
+            saveButton(.addNew, showsKey: showsKeys)
                 .buttonStyle(.borderedProminent)
         }
         .fixedSize()
@@ -444,7 +446,7 @@ struct ImageEditorOverlay: View {
     private func settingsHint(_ hint: String) -> some View {
         Text(hint)
             .font(.system(size: 12))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.readableSecondary)
             .lineLimit(1)
     }
 
@@ -504,7 +506,7 @@ struct ImageEditorOverlay: View {
                 if !editor.isEditingStampStart {
                     Text("次は \(ImageEditRules.nextStampNumber(in: editor.imageContent))")
                         .font(.system(size: 12).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.readableSecondary)
                 }
             }
         default:

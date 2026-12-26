@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import PasteCore
+import SwiftUI
 
 /// パネル UI の状態（検索・フィルター・選択）を管理する
 final class PanelViewModel: ObservableObject {
@@ -12,11 +13,24 @@ final class PanelViewModel: ObservableObject {
     static let mixedCopyFeedback = "テキストと画像・ファイルが混在しているためまとめてコピーできません（↩ で順番に貼り付けできます）"
     /// 同じ案内の短い文。コンパクトパレットの狭い帯でも、肝心の「↩ で順番に貼り付け」まで読めるようにする
     static let mixedCopyFeedbackShort = "混在のためまとめてコピー不可（↩ で順番に貼り付け）"
-    @Published var query = "" { didSet { if query != oldValue { onHoldInteraction?() } } }
+    @Published var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            hasEditedQuerySinceDelete = true
+            onHoldInteraction?()
+        }
+    }
     @Published var pinnedOnly = false
     @Published var selectedKind: ItemKind?
     @Published private(set) var visible: [ClipboardItem] = []
-    @Published var selectedID: UUID?
+    @Published var selectedID: UUID? {
+        didSet {
+            // 前の項目についての案内を、別の項目を選んだあとまで残さない
+            if selectedID != oldValue, actionFeedback != nil { actionFeedback = nil }
+        }
+    }
+    /// クリップボードの監視を一時停止中か。帯で知らせる
+    @Published private(set) var isMonitoringPaused = false
     /// シークレットモード中か
     @Published private(set) var isTemporaryMode = false
     /// クイックプレビュー表示中か
@@ -38,6 +52,17 @@ final class PanelViewModel: ObservableObject {
     /// 保存すると装飾が破棄されるか。編集画面での事前警告に使う
     @Published private(set) var editingDiscardsDecoration = false
 
+    /// 変更を捨ててよいかを確かめているか。別ウィンドウのダイアログにすると、パネルが
+    /// キーウィンドウでなくなって閉じるため、パネルの中に重ねて出す
+    @Published private(set) var isConfirmingDiscard = false
+
+    /// このパネルを開いてから消した項目。新しいものほど後ろ。
+    /// 消した内容をいつまでも持たないよう、パネルを閉じたら捨てる
+    @Published private var deletedItems: [DeletedItem] = []
+    /// 最後に消したあとで検索欄を打ち変えたか。⌘Z を検索欄に渡すかの判定に使う
+    private(set) var hasEditedQuerySinceDelete = false
+    var canUndoDelete: Bool { !deletedItems.isEmpty }
+
     private var isQuickEditSession = false
     var onHoldInteraction: (() -> Void)?
     var onQuickEditSaved: ((ClipboardItem) -> Void)?
@@ -50,6 +75,13 @@ final class PanelViewModel: ObservableObject {
     /// 何らかの編集画面を開いているか。パネルのキー操作の分岐に使う
     var isEditing: Bool { editingItem != nil || imageEditor.isEditing }
     var isImageEditing: Bool { imageEditor.isEditing }
+    /// 編集画面か拡大プレビューを重ねているか。その間は、裏の一覧を操作と読み上げの対象から外す
+    var isShowingOverlay: Bool { isEditing || isPreviewing }
+    /// 閉じると失われる変更があるか
+    var hasUnsavedChanges: Bool {
+        if editingItem != nil { return editingText != editingOriginalText }
+        return imageEditor.hasUnsavedChanges
+    }
     /// 現在の状態に応じたパネルの高さモード
     var panelHeightMode: PanelHeightMode {
         if isImageEditing { return .imageEditing(imageSize: imageEditor.editingImage?.size) }
@@ -73,6 +105,8 @@ final class PanelViewModel: ObservableObject {
     var onDragEnded: ((_ didDrop: Bool) -> Void)?
     /// 画像カードの ⌘R。AppDelegate が OCRController へ繋ぐ
     var onRecognizeText: ((ClipboardItem) -> Void)?
+    /// 一時停止の帯の「再開」。AppDelegate が監視へ繋ぐ
+    var onResumeMonitoring: (() -> Void)?
     /// シークレットモードの切替。AppDelegate が監視同期やアイコン更新とまとめて処理する
     var onToggleTemporaryMode: (() -> Void)?
     /// シークレットモードを切り替えるキーの表記（`⌥⇧⌘P` など）。キーは設定で変えられるため、
@@ -109,6 +143,7 @@ final class PanelViewModel: ObservableObject {
                 if self.isEditing { self.endEditing() }
                 if self.isPreviewing { self.endPreview() }
                 self.clearMarks()
+                self.deletedItems = []
                 self.isTemporaryMode = enabled
             }
             .store(in: &cancellables)
@@ -139,6 +174,19 @@ final class PanelViewModel: ObservableObject {
 
     func setHoldSelecting(_ selecting: Bool) { isHoldSelecting = selecting }
 
+    func setMonitoringPaused(_ paused: Bool) {
+        guard isMonitoringPaused != paused else { return }
+        isMonitoringPaused = paused
+    }
+
+    func resumeMonitoring() { onResumeMonitoring?() }
+
+    /// 操作できなかった理由などを、帯（拡大プレビュー中は下端）に短く出す
+    func showNotice(_ message: String) {
+        actionFeedback = message
+        AccessibilityNotification.Announcement(message).post()
+    }
+
     func setPanelStyle(_ style: PanelStyle) {
         guard panelStyle != style else { return }
         panelStyle = style
@@ -153,8 +201,10 @@ final class PanelViewModel: ObservableObject {
         isHoldSelecting = false
         clearMarks()
         // 編集中やプレビュー中にパネルが閉じた（他アプリをクリックした）場合、
-        // 状態は破棄した扱いにする。残したままだと次に開いたときに前回の画面が載る
-        if isEditing { endEditing() }
+        // 状態は破棄した扱いにする。残したままだと次に開いたときに前回の画面が載る。
+        // ただし保存していない変更があれば、続きから編集できるように残す
+        isConfirmingDiscard = false
+        if isEditing, !hasUnsavedChanges { endEditing() }
         if isPreviewing { isPreviewing = false }
         lastNotifiedHeightMode = .compact
         query = ""
@@ -163,6 +213,16 @@ final class PanelViewModel: ObservableObject {
         selectedID = visible.first?.id
         showToken += 1
         focusToken += 1
+    }
+
+    /// パネルを開き終えたときに呼ぶ。残しておいた編集があれば、窓をその大きさへ広げる
+    func panelDidShow() {
+        notifyHeightModeIfNeeded()
+    }
+
+    /// パネルを閉じるときに呼ぶ。消した内容の控えを捨てる
+    func panelWillHide() {
+        deletedItems = []
     }
 
     // MARK: - シークレットモード
@@ -260,7 +320,7 @@ final class PanelViewModel: ObservableObject {
     func copySelected(alternate: Bool) {
         if !markedItems.isEmpty {
             if case .sequential = markedPlan {
-                actionFeedback = Self.mixedCopyFeedback
+                showNotice(Self.mixedCopyFeedback)
                 return
             }
             onCopyMultiple?(markedItems, alternate)
@@ -323,7 +383,10 @@ final class PanelViewModel: ObservableObject {
             return nil
         }
         let wasSelected = selectedID == item.id
-        store.delete(item.id)
+        if let deleted = store.delete(item.id) {
+            deletedItems.append(deleted)
+            hasEditedQuerySinceDelete = false
+        }
         if wasSelected {
             selectedID = neighborID ?? visible.first?.id
         }
@@ -334,6 +397,17 @@ final class PanelViewModel: ObservableObject {
         delete(item)
     }
 
+    /// 最後に消した項目を元へ戻し、選んだ状態にする
+    func undoDelete() {
+        guard let deleted = deletedItems.last else { return }
+        deletedItems.removeLast()
+        guard let restoredID = store.restore(deleted) else {
+            showNotice("削除した項目を元に戻せませんでした")
+            return
+        }
+        if visible.contains(where: { $0.id == restoredID }) { selectedID = restoredID }
+    }
+
     func togglePinSelected() {
         guard let item = selectedItem else { return }
         togglePin(item)
@@ -341,15 +415,34 @@ final class PanelViewModel: ObservableObject {
 
     // MARK: - 編集（⌘E）
 
-    /// 選択中アイテムの編集を開始する。開く画面は種別で決まる
     /// 選択中が画像のときだけ読み取る。文字は既に読めているので対象外。
     /// 読み取り結果は新しいカードとして増えるため、パネルは閉じない
     func recognizeSelected() {
-        guard let item = selectedItem, item.kind == .image else { return }
+        guard let item = selectedItem else { return }
+        recognize(item)
+    }
+
+    func recognize(_ item: ClipboardItem) {
+        guard item.kind == .image else {
+            showNotice("文字を読み取れるのは画像だけです")
+            return
+        }
         onRecognizeText?(item)
     }
 
+    /// 選択中の項目で ⌘E・⌘R が使えるか。使えないキーは案内しない
+    var canEditSelected: Bool { selectedItem.map(ItemPreviewMeta.canEdit) ?? false }
+    var canRecognizeSelected: Bool { selectedItem?.kind == .image }
+
+    /// 項目を選んでから編集画面を開く（右クリックのメニューと読み上げの操作）
+    func edit(_ item: ClipboardItem) {
+        select(item)
+        beginEditingSelected()
+    }
+
     func beginQuickEdit(itemID: UUID) {
+        // 保存していない編集が残っていたら、それを優先する（上書きすると失われる）
+        guard !isEditing else { return }
         guard visible.contains(where: { $0.id == itemID }) else { return }
         selectedID = itemID
         isQuickEditSession = true
@@ -357,6 +450,7 @@ final class PanelViewModel: ObservableObject {
         if !isEditing { isQuickEditSession = false }
     }
 
+    /// 選択中アイテムの編集を開始する。開く画面は種別で決まる
     func beginEditingSelected() {
         onHoldInteraction?()
         guard let item = selectedItem else { return }
@@ -367,7 +461,7 @@ final class PanelViewModel: ObservableObject {
             beginImageEditing(item)
         case .fileList:
             // ファイルは実体がディスク上にあり、履歴側で書き換えるものではない
-            break
+            showNotice("ファイルは編集できません")
         }
     }
 
@@ -375,12 +469,18 @@ final class PanelViewModel: ObservableObject {
 
     /// 編集対象は `preview`（先頭 400 文字）ではなく flavor に入っている全文
     private func beginTextEditing(_ item: ClipboardItem) {
-        guard TextEditRules.canEdit(kind: item.kind, byteSize: item.byteSize) else { return }
+        guard TextEditRules.canEdit(kind: item.kind, byteSize: item.byteSize) else {
+            showNotice("テキストが大きすぎるため編集できません")
+            return
+        }
 
         let flavors = store.flavors(for: item.id) ?? [:]
         guard let data = flavors[CaptureRules.plainTextType],
               let text = String(data: data, encoding: .utf8)
-        else { return }
+        else {
+            showNotice("内容を読み込めないため編集できません")
+            return
+        }
 
         if isPreviewing { isPreviewing = false }
         editingOriginalText = text
@@ -394,14 +494,25 @@ final class PanelViewModel: ObservableObject {
         guard let item = editingItem else { return }
         let wasQuickEdit = isQuickEditSession
         let shouldSave = TextEditRules.shouldSave(editingText, original: editingOriginalText)
-        if shouldSave {
+        // 編集している間に、保持期間切れなどで元の項目が消えていることがある。
+        // そのときは新しい項目として残し、打った内容を失わないようにする
+        let isOriginalGone = !store.items.contains { $0.id == item.id }
+        if shouldSave, isOriginalGone {
+            store.ingest(CapturedContent(
+                flavors: TextEditRules.flavors(forEditedText: editingText),
+                sourceAppName: item.sourceAppName,
+                sourceAppBundleID: item.sourceAppBundleID
+            ))
+        } else if shouldSave {
             store.replaceText(editingText, for: item.id)
             RichTextProvider.shared.invalidate(id: item.id)
         }
         let expectedHash = CaptureRules.contentHash(
             flavors: TextEditRules.flavors(forEditedText: editingText), fileURLs: []
         )
-        let updated = shouldSave ? store.items.first(where: { $0.id == item.id && $0.contentHash == expectedHash }) : nil
+        let updated = shouldSave ? store.items.first(where: {
+            (isOriginalGone || $0.id == item.id) && $0.contentHash == expectedHash
+        }) : nil
         if wasQuickEdit && shouldSave && updated == nil {
             Log.error("即編集のテキストを保存できませんでした")
             endEditing()
@@ -415,6 +526,21 @@ final class PanelViewModel: ObservableObject {
         }
     }
 
+    /// 編集をやめる。保存していない変更があれば、先に捨ててよいかを確かめる
+    func requestCancelEditing() {
+        guard hasUnsavedChanges else {
+            cancelEditing()
+            return
+        }
+        isConfirmingDiscard = true
+    }
+
+    /// 破棄の確認をやめて、編集に戻る
+    func continueEditing() {
+        isConfirmingDiscard = false
+    }
+
+    /// 変更を捨てて編集を閉じる
     func cancelEditing() {
         let wasQuickEdit = isQuickEditSession
         endEditing()
@@ -424,7 +550,10 @@ final class PanelViewModel: ObservableObject {
     // MARK: - 画像編集
 
     private func beginImageEditing(_ item: ClipboardItem) {
-        guard imageEditor.begin(item) else { return }
+        guard imageEditor.begin(item) else {
+            showNotice("画像が大きすぎるため編集できません")
+            return
+        }
         if isPreviewing { isPreviewing = false }
         notifyHeightModeIfNeeded()
     }
@@ -449,6 +578,7 @@ final class PanelViewModel: ObservableObject {
 
     private func endEditing() {
         isQuickEditSession = false
+        isConfirmingDiscard = false
         editingItem = nil
         editingText = ""
         editingOriginalText = ""

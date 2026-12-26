@@ -114,15 +114,16 @@ struct ItemPreviewBody: View {
     let item: ClipboardItem
     @ObservedObject var loader: ItemPreviewLoader
     let layout: Layout
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.paletteColors) private var palette
     @Environment(\.paletteScale) private var scale
 
     /// 本文を囲むカードの面と枠。パレットの右ペインでは地に合わせた色にする
     private var cardFill: Color { palette?.cardFill ?? Color.primary.opacity(0.04) }
     private var cardStroke: Color { palette?.cardStroke ?? Color.primary.opacity(0.08) }
-    private var secondaryStyle: AnyShapeStyle { paletteStyle(palette?.secondaryText, else: .secondary) }
-    private var linkTint: Color { palette?.linkTint ?? ItemKind.link.tint }
-    private var warningTint: Color { palette?.imageTint ?? .orange }
+    private var secondaryStyle: AnyShapeStyle { paletteStyle(palette?.secondaryText, else: Color.readableSecondary) }
+    private var linkTint: Color { palette?.linkTint ?? ItemKind.link.textTint(in: colorScheme) }
+    private var warningTint: Color { palette?.imageTint ?? PaletteColors.resolve(colorScheme).imageTint }
 
     static func fileURLs(of item: ClipboardItem) -> [URL] {
         (item.fileURLs ?? []).compactMap { URL(string: $0) }
@@ -271,7 +272,7 @@ struct ItemPreviewBody: View {
                         .controlSize(.mini)
                     Text("文字を読み取り中…")
                         .font(.caption(scale: scale))
-                        .foregroundStyle(paletteStyle(palette?.secondaryText, else: .tertiary))
+                        .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
                 }
             }
         }
@@ -369,11 +370,12 @@ struct ItemPreviewBody: View {
 /// 種別の小さな札（テキスト / リンク / 画像 / ファイル）
 struct ItemKindBadge: View {
     let kind: ItemKind
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.paletteColors) private var palette
     @Environment(\.paletteScale) private var scale
 
     var body: some View {
-        let tint = palette?.tint(for: kind) ?? kind.tint
+        let tint = palette?.tint(for: kind) ?? kind.textTint(in: colorScheme)
         return Label(kind.label, systemImage: kind.symbolName)
             .font(.caption2(scale: scale).weight(.semibold))
             .padding(.horizontal, 7 * scale)
@@ -395,7 +397,7 @@ struct DecorationBadge: View {
             .padding(.horizontal, 6 * scale)
             .padding(.vertical, 2 * scale)
             .background(Capsule().fill(palette?.controlFill ?? Color.primary.opacity(0.08)))
-            .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+            .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
             .fixedSize()
     }
 }

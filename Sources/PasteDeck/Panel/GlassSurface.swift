@@ -50,7 +50,7 @@ struct OverlayCard: ViewModifier {
             .modifier(ContentSurface(
                 cornerRadius: Self.cornerRadius * scale,
                 fill: Color(nsColor: .windowBackgroundColor),
-                stroke: Color.primary.opacity(0.14)
+                stroke: Color.primary.opacity(DisplayAccessibility.outlineOpacity(0.14))
             ))
             .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
     }

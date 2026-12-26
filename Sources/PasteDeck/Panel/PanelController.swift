@@ -38,6 +38,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var holdRequiredModifiers: HotkeyShortcut.Modifiers = []
     private(set) var isShown = false
     private var isAnimatingOut = false
+    /// パネルを開いてから、Tab でフォーカスを動かしたか
+    private var hasMovedFocusByTab = false
     /// いま中身に与えている高さ。プレビューと画像編集の間だけ `panelHeight` より高くなる（下端バー用）
     private var contentHeight = PanelController.panelHeight
     /// 表示中のスタイル。開くときに設定から読み、閉じるまで変えない。
@@ -224,6 +226,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         guard let screen = anchor?.screen ?? screenWithMouse() else { return }
 
         activeStyle = style
+        hasMovedFocusByTab = false
         viewModel.setPanelStyle(activeStyle)
         switch activeStyle {
         case .bottomBar:
@@ -256,20 +259,27 @@ final class PanelController: NSObject, NSWindowDelegate {
         // 「上の画面の下端の外」は下の画面の上端そのものなので、アニメーションの間だけ
         // 下の画面に映ってしまう。窓は最初から表示先の画面内に置き、高さだけを広げる。
         // 中身は窓の上端に固定してあり、窓の外は描画されないため、見た目は同じ
-        // スライドインのまま他の画面には一切はみ出さない
+        // スライドインのまま他の画面には一切はみ出さない。
+        // 「視差効果を減らす」がオンのときは、最初から最終の高さに置いてフェードインする
+        let fadesIn = DisplayAccessibility.reducesMotion
         var startFrame = endFrame
-        startFrame.size.height = Self.collapsedHeight
+        if !fadesIn { startFrame.size.height = Self.collapsedHeight }
 
         contentHeight = Self.panelHeight
         viewModel.panelWillShow()
         // コマンドパレットを閉じたあとの状態が残っていても、ここで下端バー用に戻す
-        panel.alphaValue = 1
+        panel.alphaValue = fadesIn ? 0 : 1
         panel.setFrame(startFrame, display: false)
         hostingView.autoresizingMask = [.width, .minYMargin]
         pinContentToTop()
         panel.makeKeyAndOrderFront(nil)
         isShown = true
-        animate(to: endFrame, duration: Self.showDuration)
+        if fadesIn {
+            fade(to: 1, duration: Self.showDuration) { [weak self] in self?.panel.invalidateShadow() }
+        } else {
+            animate(to: endFrame, duration: Self.showDuration)
+        }
+        viewModel.panelDidShow()
     }
 
     /// コマンドパレットは画面の中ほどに浮かぶため、スライドではなくその場でフェードインする。
@@ -313,6 +323,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             // いないことがあるため、出しきったところで描き直させる
             self?.panel.invalidateShadow()
         }
+        viewModel.panelDidShow()
     }
 
     func hide(completion: (() -> Void)? = nil) {
@@ -323,6 +334,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         isAnimatingOut = true
         isShown = false
+        viewModel.panelWillHide()
 
         // 窓を下ろしてから completion を呼ぶ。貼り付け（⌘V の合成）や画面の読み取りは、
         // パネルが前面から消えていることを前提にしている
@@ -332,6 +344,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             completion?()
         }
         switch activeStyle {
+        case .bottomBar where DisplayAccessibility.reducesMotion:
+            fade(to: 0, duration: Self.hideDuration, completion: finish)
         case .bottomBar:
             // show() と同じ理由で、画面外へ動かす代わりに高さを畳んで消す
             var downFrame = panel.frame
@@ -382,6 +396,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         let modifiers = event.modifierFlags.intersection(Self.significantModifiers)
 
+        // 確認を出している間は、裏の編集欄（変換中の文字も含む）へキーを通さない
+        if viewModel.isConfirmingDiscard {
+            handleDiscardConfirmationKey(event, modifiers: modifiers)
+            return nil
+        }
+
         // 日本語入力の変換中はすべてのキーを IME へ渡す。↩ は変換の確定、← → は
         // 変換範囲の調整、↑ ↓ は候補の選択、esc は変換の取り消しに使われるため、
         // ここで奪うと検索が打てない（コマンドパレットの ↑ ↓ もこの判定より後で扱う）
@@ -389,6 +409,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             // 画像に打つ文字の大きさ（⌘+ / ⌘-）だけは、変換に使われないので先に受ける
             return imageEditingKeys.changeFontSize(event, modifiers: modifiers) ? nil : event
         }
+
+        if isFocusingControl(event, modifiers: modifiers) { return event }
 
         if viewModel.isEditing {
             return handleEditingKey(event, modifiers: modifiers)
@@ -411,7 +433,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             if ((panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 { return event }
             viewModel.copySelected(alternate: false)
             return nil
-        case 48 where modifiers.isEmpty || modifiers == .shift:  // Tab / ⇧Tab
+        case 48 where modifiers.subtracting([.control, .shift]).isEmpty:  // Tab / ⇧Tab（⌃ を足しても同じ）
+            // キーボードナビゲーションがオンのときの ⌃ なしの Tab は、`isFocusingControl` が先に受ける
             viewModel.cycleKindFilter(reverse: modifiers.contains(.shift))
             return nil
         case 49 where modifiers.isEmpty:  // Space（検索欄が空のときだけプレビュー）
@@ -424,6 +447,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         case 16 where modifiers == .command:  // ⌘Y
             viewModel.togglePreview()
             return nil
+        case 6 where modifiers == .command:  // ⌘Z
+            return handleUndo(event)
         case 36, 76:  // return / keypad enter
             if modifiers == .option || modifiers == [.option, .shift] {
                 viewModel.copySelected(alternate: modifiers.contains(.shift))
@@ -464,6 +489,52 @@ final class PanelController: NSObject, NSWindowDelegate {
                 return nil
             }
             return event
+        }
+    }
+
+    /// ⌘Z。削除したあとは項目を戻し、それ以外は検索欄の取り消しに任せる。
+    /// 削除のあとに検索欄を打ち変えていたら、新しい操作である検索欄のほうを先に取り消す
+    private func handleUndo(_ event: NSEvent) -> NSEvent? {
+        guard viewModel.canUndoDelete else { return event }
+        if viewModel.hasEditedQuerySinceDelete,
+           (panel.firstResponder as? NSTextView)?.undoManager?.canUndo == true {
+            return event
+        }
+        viewModel.undoDelete()
+        return nil
+    }
+
+    /// ボタンなどへフォーカスを移すキーと、フォーカスしたボタンを押すキーか。
+    ///
+    /// Tab と ⇧Tab をフォーカスの移動に使うのは、システム設定の「キーボードナビゲーション」が
+    /// オンのときと、編集中だけ。オフのときは Tab でボタンへ移れないので、種別の切り替えに使う。
+    /// Space は、オンのときに Tab で文字の欄の外へ移ったあとだけボタンへ渡す
+    /// （それ以外の Space は、これまでどおりプレビューの開閉に使う）
+    private func isFocusingControl(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        switch event.keyCode {
+        case 48 where modifiers.isEmpty || modifiers == .shift:  // Tab / ⇧Tab
+            guard KeyboardNavigation.isEnabled || viewModel.isEditing else { return false }
+            hasMovedFocusByTab = true
+            return true
+        case 49 where modifiers.isEmpty:  // Space
+            return hasMovedFocusByTab
+                && KeyboardNavigation.isEnabled
+                && panel.firstResponder !== panel
+                && !(panel.firstResponder is NSTextView)
+        default:
+            return false
+        }
+    }
+
+    /// 破棄の確認を出している間のキー操作。割り当ての無いキーは何もしない
+    private func handleDiscardConfirmationKey(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) {
+        switch event.keyCode {
+        case 53:  // esc
+            viewModel.continueEditing()
+        case 51 where modifiers == .command:  // ⌘⌫
+            viewModel.cancelEditing()
+        default:
+            break
         }
     }
 
@@ -512,6 +583,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         case 51 where modifiers == .command:  // ⌘⌫
             viewModel.deleteSelected()
             return nil
+        case 6 where modifiers == .command:  // ⌘Z
+            return handleUndo(event)
         default:
             return modifiers.contains(.command) ? event : nil
         }
@@ -534,7 +607,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         switch event.keyCode {
         case 53:  // esc
-            viewModel.cancelEditing()
+            viewModel.requestCancelEditing()
             return nil
         case 36, 76:  // return / keypad enter
             guard modifiers.contains(.command) else { return event }
@@ -665,7 +738,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         }, completionHandler: completion)
     }
 
+    /// 「視差効果を減らす」がオンのときは、伸び縮みを見せずにその場で切り替える
     private func animate(to frame: NSRect, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        guard !DisplayAccessibility.reducesMotion else {
+            panel.setFrame(frame, display: true)
+            completion?()
+            return
+        }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)

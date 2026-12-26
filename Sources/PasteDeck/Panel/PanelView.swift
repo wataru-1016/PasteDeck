@@ -6,13 +6,16 @@ struct PanelRootView: View {
     @ObservedObject var viewModel: PanelViewModel
 
     var body: some View {
-        switch viewModel.panelStyle {
-        case .bottomBar:
-            PanelView(viewModel: viewModel)
-        case .commandPalette, .compactPalette:
-            // コンパクトパレットは同じビューを、右ペインやキーヒントを除いた形で使う
-            CommandPaletteView(viewModel: viewModel)
+        Group {
+            switch viewModel.panelStyle {
+            case .bottomBar:
+                PanelView(viewModel: viewModel)
+            case .commandPalette, .compactPalette:
+                // コンパクトパレットは同じビューを、右ペインやキーヒントを除いた形で使う
+                CommandPaletteView(viewModel: viewModel)
+            }
         }
+        .onChange(of: viewModel.selectedID) { SelectionAnnouncer.announce(viewModel.selectedItem) }
     }
 }
 
@@ -41,6 +44,7 @@ struct PanelView: View {
                 .environment(\.paletteColors, chromeColors)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .inactiveBehindOverlay(viewModel.isShowingOverlay)
         .background(background)
         .overlay(PanelEditorOverlay(viewModel: viewModel))
         .clipShape(panelShape)
@@ -66,9 +70,11 @@ struct PanelView: View {
         }
     }
 
-    /// 外枠の色。ガラスは縁を自分で描くため、枠を重ねない（シークレットモードの印は残す）
+    /// 外枠の色。ガラスは縁を自分で描くため、枠を重ねない（シークレットモードの印は残す。
+    /// 「コントラストを上げる」がオンのときは、背後との境目が分かるように枠を引く）
     private var frameStrokeColor: Color {
         if viewModel.isTemporaryMode { return Color.purple.opacity(0.55) }
+        if DisplayAccessibility.increasesContrast { return colors.frameStroke }
         return usesGlassBase ? .clear : .white.opacity(0.14)
     }
 
@@ -92,13 +98,13 @@ struct PanelView: View {
 
     // MARK: - 帯
 
-    /// シークレットモードと複数選択の帯。文字に色が付いていてガラスの上では読みにくいため、
+    /// 一時停止・シークレットモード・複数選択の帯。文字に色が付いていてガラスの上では読みにくいため、
     /// ガラスの土台では、カード列と幅をそろえた不透明の面に載せる
     @ViewBuilder
     private var statusBands: some View {
         if !usesGlassBase {
             bands
-        } else if viewModel.isTemporaryMode || SelectionStatusBar.isVisible(for: viewModel) {
+        } else if viewModel.isMonitoringPaused || viewModel.isTemporaryMode || SelectionStatusBar.isVisible(for: viewModel) {
             VStack(spacing: 0) { bands }
                 .environment(\.paletteColors, colors)
                 .modifier(ContentSurface(
@@ -112,6 +118,9 @@ struct PanelView: View {
 
     @ViewBuilder
     private var bands: some View {
+        if viewModel.isMonitoringPaused {
+            MonitoringPausedBanner(viewModel: viewModel)
+        }
         if viewModel.isTemporaryMode {
             TemporaryModeBanner(viewModel: viewModel)
         }
@@ -152,6 +161,14 @@ struct PanelView: View {
 
     // MARK: - カード列
 
+    /// 帯を出している分だけカードを低くする
+    private var cardHeight: CGFloat {
+        214
+            - (viewModel.isMonitoringPaused ? 24 : 0)
+            - (viewModel.isTemporaryMode ? 24 : 0)
+            - (SelectionStatusBar.isVisible(for: viewModel) ? 22 : 0)
+    }
+
     @ViewBuilder
     private var content: some View {
         if viewModel.visible.isEmpty {
@@ -168,7 +185,7 @@ struct PanelView: View {
                                 item: item,
                                 isSelected: item.id == viewModel.selectedID,
                                 markOrder: viewModel.markOrder(for: item.id),
-                                cardHeight: 214 - (viewModel.isTemporaryMode ? 24 : 0) - (SelectionStatusBar.isVisible(for: viewModel) ? 22 : 0),
+                                cardHeight: cardHeight,
                                 quickPasteKey: NumberKeyRules.quickPasteLabel(forIndex: index),
                                 viewModel: viewModel
                             )
@@ -181,7 +198,7 @@ struct PanelView: View {
                 }
                 .onChange(of: viewModel.selectedID) {
                     guard let id = viewModel.selectedID else { return }
-                    withAnimation(.easeOut(duration: 0.15)) {
+                    withAnimation(DisplayAccessibility.motion(.easeOut(duration: 0.15))) {
                         proxy.scrollTo(id)
                     }
                 }

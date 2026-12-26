@@ -1,5 +1,6 @@
 import AppKit
 import PasteCore
+import SwiftUI
 
 /// メニューバーアイコンが示す状態
 enum StatusIconState {
@@ -18,6 +19,19 @@ enum StatusIconState {
     }
 }
 
+/// 失敗の理由を伝える吹き出しの中身
+private struct StatusNoticeView: View {
+    let message: String
+
+    var body: some View {
+        WarningLabel(text: message)
+            .font(.system(size: 13))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 260, alignment: .leading)
+            .padding(14)
+    }
+}
+
 /// メニューバー常駐アイコンとメニュー
 final class StatusBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
@@ -31,9 +45,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     /// 一時表示（✓ / ⚠︎）を出しておく時間
     private static let transientIconDuration: TimeInterval = 1.2
+    /// 失敗の理由を出しておく時間。2 文までの短い文を読み切れる長さにする
+    private static let noticeDuration: TimeInterval = 6
+
+    private static let pausedSymbolName = "pause.circle"
 
     private var baseIconState: StatusIconState = .idle
     private var isTemporaryMode = false
+    private var isPaused = false
+    /// 失敗の理由を出す吹き出しと、それを閉じる予約
+    private var noticePopover: NSPopover?
+    private var noticeClose: DispatchWorkItem?
     /// 一時表示を戻す予約。連打したときに前回の予約が後発の表示を消さないよう、
     /// 新しい表示のたびに前の予約を取り消す
     private var transientIconReset: DispatchWorkItem?
@@ -108,12 +130,55 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     func setTemporaryMode(_ enabled: Bool) {
         isTemporaryMode = enabled
-        if baseIconState == .idle && transientIconReset == nil {
-            applyIcon(.idle)
+        refreshIdleIcon()
+    }
+
+    /// 監視の一時停止を、アイコンの形で知らせ続ける。止めたことを忘れると、
+    /// コピーしたはずのものが履歴に無いまま気づけない
+    func setPaused(_ paused: Bool) {
+        isPaused = paused
+        refreshIdleIcon()
+    }
+
+    private func refreshIdleIcon() {
+        guard baseIconState == .idle, transientIconReset == nil else { return }
+        applyIcon(.idle)
+    }
+
+    /// パネルを開いていないときに、うまくいかなかった理由をアイコンのそばに短く出す
+    func showNotice(_ message: String) {
+        noticeClose?.cancel()
+        noticePopover?.close()
+        guard let button = statusItem.button else { return }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = !DisplayAccessibility.reducesMotion
+        popover.contentViewController = NSHostingController(rootView: StatusNoticeView(message: message))
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        noticePopover = popover
+        AccessibilityNotification.Announcement(message).post()
+
+        // 前面のアプリをそのままにして出すため、外側のクリックで閉じないことがある。時間でも閉じる
+        let close = DispatchWorkItem { [weak self] in
+            self?.noticePopover?.close()
+            self?.noticePopover = nil
         }
+        noticeClose = close
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.noticeDuration, execute: close)
     }
 
     private func applyIcon(_ state: StatusIconState) {
+        // シークレットモードと重なったときは、一時停止を優先する（モード中かどうかはメニューとパネルで分かる）
+        if state == .idle && isPaused {
+            statusItem.button?.image = NSImage(
+                systemSymbolName: Self.pausedSymbolName,
+                accessibilityDescription: isTemporaryMode
+                    ? "PasteDeck（監視を一時停止中・シークレットモード）"
+                    : "PasteDeck（監視を一時停止中）"
+            )
+            return
+        }
         if state == .idle && isTemporaryMode {
             statusItem.button?.image = .secretModeIcon(accessibilityDescription: "PasteDeck（シークレットモード）")
             return

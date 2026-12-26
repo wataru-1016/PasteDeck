@@ -73,7 +73,7 @@ struct QuickPreviewOverlay: View {
 
                 Text(ItemPreviewMeta.summary(for: item))
                     .font(.caption(scale: scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
                     .lineLimit(1)
             }
 
@@ -92,11 +92,12 @@ struct QuickPreviewOverlay: View {
                     .scaledControl(.small, scale: scale)
                     .disabled(index <= 0)
                     .help("前の項目（\(viewModel.panelStyle.previousKeyLabel)）")
+                    .accessibilityLabel("前の項目")
 
                     Text("\(index + 1) / \(viewModel.visible.count)")
                         .font(.caption(scale: scale).weight(.medium))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.readableSecondary)
                         .frame(minWidth: 48 * scale)
 
                     Button {
@@ -110,6 +111,7 @@ struct QuickPreviewOverlay: View {
                     .scaledControl(.small, scale: scale)
                     .disabled(index >= viewModel.visible.count - 1)
                     .help("次の項目（\(viewModel.panelStyle.nextKeyLabel)）")
+                    .accessibilityLabel("次の項目")
                 }
             }
 
@@ -123,6 +125,7 @@ struct QuickPreviewOverlay: View {
             .buttonStyle(.bordered)
             .scaledControl(.small, scale: scale)
             .help(item.isPinned ? "ピンを外す（⌘P）" : "ピン留め（⌘P）")
+            .accessibilityLabel(item.isPinned ? "ピンを外す" : "ピン留め")
 
             Button {
                 viewModel.endPreview()
@@ -134,6 +137,7 @@ struct QuickPreviewOverlay: View {
             .buttonStyle(.bordered)
             .scaledControl(.small, scale: scale)
             .help("閉じる（Space / esc）")
+            .accessibilityLabel("閉じる")
         }
     }
 
@@ -143,7 +147,7 @@ struct QuickPreviewOverlay: View {
         HStack(spacing: 12 * scale) {
             Text(viewModel.actionFeedback ?? footerHints)
                 .font(.caption(scale: scale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Color.readableSecondary)
                 .lineLimit(1)
 
             Spacer(minLength: 12 * scale)

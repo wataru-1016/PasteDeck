@@ -1,73 +1,79 @@
 import PasteCore
 import SwiftUI
 
-enum SettingsTab: Hashable {
+/// 設定ウィンドウのタブ。並びはツールバーの並びと同じ。
+/// HIG の上限の目安に合わせて 5 つまでにする（増やすときは、近いタブの中に区切りを足す）
+enum SettingsTab: Int, CaseIterable {
     case general
     case appearance
     case controls
-    case reading
     case history
     case privacy
-    case permissions
+
+    /// ツールバーのボタン名。表示中はウィンドウの名前にもなる
+    var title: String {
+        switch self {
+        case .general: return "一般"
+        case .appearance: return "表示"
+        case .controls: return "操作"
+        case .history: return "履歴"
+        case .privacy: return "プライバシー"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: return "gearshape"
+        case .appearance: return "macwindow"
+        case .controls: return "keyboard"
+        case .history: return "clock.arrow.circlepath"
+        case .privacy: return "hand.raised"
+        }
+    }
+
+    /// 中身の大きさ。幅はそろえ、高さだけ中身に合わせる。収まらない分はスクロールする
+    var contentSize: CGSize {
+        let height: CGFloat
+        switch self {
+        case .general: height = 330
+        case .appearance: height = 400
+        case .controls: height = 440
+        case .history: height = 440
+        case .privacy: height = 600
+        }
+        return CGSize(width: 580, height: height)
+    }
 }
 
-/// 開いているタブ。ウィンドウを閉じて開き直しても同じタブに戻る
-final class SettingsNavigation: ObservableObject {
-    @Published var tab = SettingsTab.general
-}
-
+/// 設定ウィンドウの 1 タブ分の中身
 struct SettingsView: View {
+    let tab: SettingsTab
     @ObservedObject var model: SettingsModel
-    @ObservedObject var navigation: SettingsNavigation
 
     let shortcutView: ShortcutSettingsView
     let excludedAppsView: ExcludedAppsSettingsView
-    /// 「操作」タブを離れるときに呼ぶ（ショートカットの記録をやめる）
-    let onLeaveShortcuts: () -> Void
     let onClose: () -> Void
 
-    private static let panePadding: Double = 20
-
     var body: some View {
-        TabView(selection: $navigation.tab) {
-            generalPane
-                .tabItem { Text("一般") }
-                .tag(SettingsTab.general)
-            appearancePane
-                .tabItem { Text("表示") }
-                .tag(SettingsTab.appearance)
-            controlsPane
-                .tabItem { Text("操作") }
-                .tag(SettingsTab.controls)
-            readingPane
-                .tabItem { Text("文字読み取り") }
-                .tag(SettingsTab.reading)
-            historyPane
-                .tabItem { Text("履歴") }
-                .tag(SettingsTab.history)
-            privacyPane
-                .tabItem { Text("プライバシー") }
-                .tag(SettingsTab.privacy)
-            permissionsPane
-                .tabItem { Text("権限") }
-                .tag(SettingsTab.permissions)
-        }
-        .modifier(InWindowTabStyle())
-        .padding(12)
-        .frame(
-            width: SettingsWindowController.contentSize.width,
-            height: SettingsWindowController.contentSize.height
-        )
-        // メニューバーに「閉じる」の項目が無いアプリなので、⌘W をこのウィンドウだけで受ける
-        .background(
-            Button("閉じる", action: onClose)
-                .keyboardShortcut("w", modifiers: .command)
-                .hidden()
-        )
-        .onChange(of: navigation.tab) { oldTab, _ in
-            if oldTab == .controls {
-                onLeaveShortcuts()
-            }
+        pane
+            .formStyle(.grouped)
+            .frame(width: tab.contentSize.width, height: tab.contentSize.height)
+            // メニューバーに「閉じる」の項目が無いアプリなので、⌘W をこのウィンドウだけで受ける
+            .background(
+                Button("閉じる", action: onClose)
+                    .keyboardShortcut("w", modifiers: .command)
+                    .hidden()
+            )
+    }
+
+    @ViewBuilder
+    private var pane: some View {
+        switch tab {
+        case .general: generalPane
+        case .appearance: appearancePane
+        case .controls: controlsPane
+        case .history: historyPane
+        case .privacy: privacyPane
         }
     }
 
@@ -75,12 +81,33 @@ struct SettingsView: View {
 
     private var generalPane: some View {
         Form {
-            Toggle(
-                "ログイン時に起動",
-                isOn: binding(\.launchesAtLogin) { model.setLaunchesAtLogin($0) }
-            )
+            Section {
+                Toggle(
+                    "ログイン時に起動",
+                    isOn: binding(\.launchesAtLogin) { model.setLaunchesAtLogin($0) }
+                )
+            }
+
+            Section {
+                Picker("出力形式", selection: binding(\.outputFormat) { model.setOutputFormat($0) }) {
+                    ForEach(OutputFormat.allCases, id: \.self) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+                Toggle(isOn: binding(\.isAIPolishEnabled) { model.setAIPolishEnabled($0) }) {
+                    labeled(
+                        "AI 校正（Apple Intelligence）",
+                        model.aiPolishUnavailableReason.map { "この Mac では使えません（\($0)）" }
+                            ?? "読み取りの誤認識だけを直します。内容の要約や言い換えはしません。"
+                    )
+                }
+                .disabled(model.aiPolishUnavailableReason != nil)
+            } header: {
+                Text("文字読み取り")
+            } footer: {
+                note("出力形式は、メニューバーのメニューからも切り替えられます。")
+            }
         }
-        .formStyle(.grouped)
     }
 
     // MARK: - 表示
@@ -127,63 +154,26 @@ struct SettingsView: View {
                 )
             }
         }
-        .formStyle(.grouped)
     }
 
     // MARK: - 操作
 
     private var controlsPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("ショートカット")
-                .font(.system(size: 13, weight: .semibold))
+        Form {
             shortcutView
 
-            Divider()
-
-            Toggle(isOn: binding(\.isHoldSelectEnabled) { model.setHoldSelectEnabled($0) }) {
-                labeled(
-                    "片手ホールド選択",
-                    "パネルを開くショートカットの修飾キーを押したまま繰り返すと選択が進み、離すと貼り付けます。"
-                )
-            }
-            Toggle(isOn: binding(\.isDoubleCopyEditEnabled) { model.setDoubleCopyEditEnabled($0) }) {
-                labeled("⌘C 2 回押しで即編集", "同じ内容を素早く 2 回コピーすると、編集画面を開きます。")
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(Self.panePadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    // MARK: - 文字読み取り
-
-    private var readingPane: some View {
-        Form {
-            Section {
-                Picker("出力形式", selection: binding(\.outputFormat) { model.setOutputFormat($0) }) {
-                    ForEach(OutputFormat.allCases, id: \.self) { format in
-                        Text(format.title).tag(format)
-                    }
+            Section("すばやい操作") {
+                Toggle(isOn: binding(\.isHoldSelectEnabled) { model.setHoldSelectEnabled($0) }) {
+                    labeled(
+                        "片手ホールド選択",
+                        "パネルを開くショートカットの修飾キーを押したまま繰り返すと選択が進み、離すと貼り付けます。"
+                    )
                 }
-            } footer: {
-                note("メニューバーのメニューからも切り替えられます。")
-            }
-
-            Section {
-                Toggle(
-                    "AI 校正（Apple Intelligence）",
-                    isOn: binding(\.isAIPolishEnabled) { model.setAIPolishEnabled($0) }
-                )
-                .disabled(model.aiPolishUnavailableReason != nil)
-            } footer: {
-                note(
-                    model.aiPolishUnavailableReason.map { "この Mac では使えません（\($0)）" }
-                        ?? "読み取りの誤認識だけを直します。内容の要約や言い換えはしません。"
-                )
+                Toggle(isOn: binding(\.isDoubleCopyEditEnabled) { model.setDoubleCopyEditEnabled($0) }) {
+                    labeled("⌘C 2 回押しで即編集", "同じ内容を素早く 2 回コピーすると、編集画面を開きます。")
+                }
             }
         }
-        .formStyle(.grouped)
     }
 
     // MARK: - 履歴
@@ -216,9 +206,8 @@ struct SettingsView: View {
                 Text("取り込み")
             } footer: {
                 if let issue = model.screenshotIssue {
-                    Label(issue, systemImage: "exclamationmark.triangle.fill")
+                    WarningLabel(text: issue)
                         .font(.callout)
-                        .foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -235,62 +224,58 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     // MARK: - プライバシー
 
     private var privacyPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Toggle(isOn: Binding(get: { model.isEncrypted }, set: { _ in model.toggleEncryption() })) {
-                labeled(
-                    "履歴を暗号化（AES-256）",
-                    model.isTemporaryMode
-                        ? "シークレットモード中は変更できません。"
-                        : "履歴ファイルを暗号化して保存します。鍵は macOS のキーチェーンに置きます。"
-                )
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { model.isEncrypted }, set: { _ in model.toggleEncryption() })) {
+                    labeled(
+                        "履歴を暗号化（AES-256）",
+                        model.isTemporaryMode
+                            ? "シークレットモード中は変更できません。"
+                            : "履歴ファイルを暗号化して保存します。鍵は macOS のキーチェーンに置きます。"
+                    )
+                }
+                .disabled(model.isTemporaryMode)
             }
-            .disabled(model.isTemporaryMode)
 
-            Divider()
+            permissionsSection
 
             excludedAppsView
         }
-        .padding(Self.panePadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    // MARK: - 権限
-
-    private var permissionsPane: some View {
-        Form {
-            Section {
-                permissionRow(
-                    title: "アクセシビリティ",
-                    detail: "選んだ項目の貼り付けと、入力位置の取得に使います。",
-                    isGranted: model.isAccessibilityTrusted,
-                    action: model.openAccessibilitySettings
-                )
-                permissionRow(
-                    title: "画面収録",
-                    detail: "画面の文字の読み取りに使います。変更したあとは、アプリの再起動が必要です。",
-                    isGranted: model.isScreenRecordingAllowed,
-                    action: model.openScreenRecordingSettings
-                )
-                permissionRow(
-                    title: "ファイルとフォルダ",
-                    detail: "スクリーンショットの自動取り込みで、保存先のフォルダを読むために使います。",
-                    isGranted: model.isScreenshotFolderAccessDenied ? false : nil,
-                    action: model.openFolderSettings
-                )
-            } footer: {
-                note(
-                    "システム設定ではオンなのに「未許可」と出るときは、アプリを入れ替えたために許可が無効になっています。"
-                        + "システム設定でオフにしてオンに戻すか、一覧から PasteDeck を消して追加し直してください。"
-                )
-            }
+    private var permissionsSection: some View {
+        Section {
+            permissionRow(
+                title: "アクセシビリティ",
+                detail: "選んだ項目の貼り付けと、入力位置の取得に使います。",
+                isGranted: model.isAccessibilityTrusted,
+                action: model.openAccessibilitySettings
+            )
+            permissionRow(
+                title: "画面収録",
+                detail: "画面の文字の読み取りに使います。変更したあとは、アプリの再起動が必要です。",
+                isGranted: model.isScreenRecordingAllowed,
+                action: model.openScreenRecordingSettings
+            )
+            permissionRow(
+                title: "ファイルとフォルダ",
+                detail: "スクリーンショットの自動取り込みで、保存先のフォルダを読むために使います。",
+                isGranted: model.isScreenshotFolderAccessDenied ? false : nil,
+                action: model.openFolderSettings
+            )
+        } header: {
+            Text("権限")
+        } footer: {
+            note(
+                "システム設定ではオンなのに「未許可」と出るときは、アプリを入れ替えたために許可が無効になっています。"
+                    + "システム設定でオフにしてオンに戻すか、一覧から PasteDeck を消して追加し直してください。"
+            )
         }
-        .formStyle(.grouped)
     }
 
     /// `isGranted` が nil のときは、状態を調べる手段が無いので印を出さない
@@ -304,12 +289,14 @@ struct SettingsView: View {
             labeled(title, detail)
             Spacer()
             if let isGranted {
-                Label(
-                    isGranted ? "許可済み" : "未許可",
-                    systemImage: isGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                )
+                // 色はアイコンだけに付ける。緑やオレンジの小さな文字は、明るい地で読みにくい
+                Label {
+                    Text(isGranted ? "許可済み" : "未許可")
+                } icon: {
+                    Image(systemName: isGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(isGranted ? Color.green : Color.orange)
+                }
                 .font(.system(size: 12))
-                .foregroundStyle(isGranted ? Color.green : Color.orange)
                 .fixedSize()
             }
             Button("設定を開く…", action: action)
@@ -342,20 +329,5 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// タブをウィンドウの中に並べる。
-///
-/// 指定しないと、macOS 26 以降の見た目ではタブがウィンドウ上端のツールバーへ移る。
-/// 7 つ並べるには 658pt 要り、設定ウィンドウの幅（580pt）では全部が「≫」に畳まれてしまう。
-/// macOS 14 は指定しなくてもウィンドウの中に並ぶ
-private struct InWindowTabStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.tabViewStyle(.grouped)
-        } else {
-            content
-        }
     }
 }

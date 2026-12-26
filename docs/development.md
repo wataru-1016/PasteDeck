@@ -40,9 +40,11 @@ Sources/
 │   ├── ClipboardItem.swift   # モデル定義
 │   ├── CaptureRules.swift    # 取り込み判定・種別判定・ハッシュ
 │   ├── HistoryStore.swift    # 履歴管理（重複排除・上限・ピン留め）
+│   ├── DeletedItem.swift     # 削除したアイテムの控え（⌘Z で戻すため、メモリ上にだけ持つ）
 │   ├── Persistence.swift     # JSON インデックス + plist 実データの永続化（暗号化・一括移行対応）
 │   ├── HistoryCipher.swift   # AES-256-GCM 暗号化・復号・マジックヘッダ判定
 │   ├── FlavorStore.swift     # バックグラウンド読み込み口とシークレットモード用メモリストア
+│   ├── ReadableColorRules.swift # コントラスト比の計算と、読める濃さへの補正
 │   ├── ExcludedApp.swift     # 取り込み除外アプリのモデルと判定・編集ルール
 │   ├── HotkeyShortcut.swift  # ショートカットの値・表示・妥当性判定
 │   ├── SearchFilter.swift    # インクリメンタル検索・種別フィルター
@@ -65,7 +67,7 @@ Sources/
     ├── HotkeyPreferences.swift   # ショートカットの永続化（UserDefaults）
     ├── StatusBarController.swift # メニューバー常駐
     ├── OCR/                      # 画面読み取り（範囲選択・Vision・AI 校正・検索用自動 OCR）
-    ├── Settings/                 # 設定ウィンドウ（一般・表示・操作・文字読み取り・履歴・プライバシー・権限のタブ）
+    ├── Settings/                 # 設定ウィンドウ（一般・表示・操作・履歴・プライバシーのタブ）
     ├── PanelStylePreferences.swift # パネルの表示スタイル（下端バー / コマンドパレット / コンパクトパレット）の永続化（UserDefaults）
     ├── PalettePlacementPreferences.swift # パレットを開く位置（画面の中央 / カーソル位置）の永続化（UserDefaults）
     ├── PaletteSizePreferences.swift # パレットの大きさ（自動 / 100〜200%）の永続化（UserDefaults）
