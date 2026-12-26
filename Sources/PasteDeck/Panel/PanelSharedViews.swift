@@ -16,16 +16,20 @@ struct PanelSearchField: View {
     @Environment(\.paletteColors) private var palette
     @Environment(\.paletteScale) private var scale
 
+    private static let clearButtonSize: CGFloat = 14
+    private static let clearButtonHitOutset: CGFloat = 5
+
     var body: some View {
         HStack(spacing: 6 * scale) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12 * scale, weight: .medium))
                 .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
-            TextField("検索…", text: $query)
+            TextField("履歴と画像内の文字を検索", text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13 * scale))
                 .foregroundStyle(paletteStyle(palette?.primaryText, else: .primary))
                 .focused(focus)
+            if !query.isEmpty { clearButton }
         }
         .padding(.horizontal, 10 * scale)
         .padding(.vertical, 6 * scale)
@@ -39,6 +43,27 @@ struct PanelSearchField: View {
             RoundedRectangle(cornerRadius: 9 * scale, style: .continuous)
                 .stroke(strokeColor, lineWidth: 1)
         )
+    }
+
+    /// 打った文字を一度に消すボタン。押せる範囲だけを `clearButtonHitOutset` の分広げ、
+    /// 並びの上での大きさは変えない（欄の高さが、文字を打った途端に変わらないように）
+    private var clearButton: some View {
+        Button {
+            query = ""
+            // ボタンへフォーカスが移っていても、続けて打てるように欄へ戻す
+            focus.wrappedValue = true
+        } label: {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 12 * scale))
+                .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
+                .frame(width: Self.clearButtonSize * scale, height: Self.clearButtonSize * scale)
+                .padding(Self.clearButtonHitOutset * scale)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(-Self.clearButtonHitOutset * scale)
+        .help("検索の文字を消す")
+        .accessibilityLabel("検索の文字を消す")
     }
 
     private var strokeColor: Color {

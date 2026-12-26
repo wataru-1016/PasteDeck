@@ -125,7 +125,7 @@ extension StrokeWeight {
 /// macOS のマークアップに倣い、上段に「キャンセル・道具・保存」、下段に「選んだ道具の設定・出力」を
 /// 置き、間はすべて画像に使う。
 /// キー操作は `ImageEditingKeyHandler` が担当する
-/// （⌘↩ で保存、⌘Z で取り消し、esc で中止、1〜9、0 で道具の切り替え、V で選択モード）
+/// （⌘↩ で保存、⌘Z で取り消し、⇧⌘Z でやり直し、esc で中止、1〜9、0 で道具の切り替え、V で選択モード）
 struct ImageEditorOverlay: View {
     private enum Metrics {
         static let cardPadding: CGFloat = 14
@@ -280,7 +280,7 @@ struct ImageEditorOverlay: View {
             && !editor.isResizePanelOpen && editor.selectedAnnotation == nil
     }
 
-    /// 道具の並び。左端に「選択」、右端に「元に戻す」を置き、間は用途のまとまりごとに区切る。
+    /// 道具の並び。左端に「選択」、右端に「元に戻す」「やり直す」を置き、間は用途のまとまりごとに区切る。
     /// 枠はアイコンだけを囲む。キーまで囲むと枠が太くなり、道具よりも枠とキーが目立つ
     private var toolStrip: some View {
         HStack(alignment: .top, spacing: 2) {
@@ -302,8 +302,13 @@ struct ImageEditorOverlay: View {
                 .accessibilityLabel(group.label)
             }
             stripDivider
-            ImageUndoButton(isEnabled: editor.imageHistory.canUndo) {
-                editor.undoImageEdit()
+            HStack(spacing: 2) {
+                ImageHistoryButton(direction: .undo, isEnabled: editor.imageHistory.canUndo) {
+                    editor.undoImageEdit()
+                }
+                ImageHistoryButton(direction: .redo, isEnabled: editor.canRedoImageEdit) {
+                    editor.redoImageEdit()
+                }
             }
         }
         .padding([.horizontal, .top], Metrics.toolStripPadding)

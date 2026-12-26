@@ -112,7 +112,7 @@ final class ImageEditorModel: ObservableObject {
             if self?.imageExportFeedback == feedback { self?.imageExportFeedback = nil }
         }
     }
-    /// 取り消し（⌘Z）の履歴。いまの編集内容は `imageContent`
+    /// 取り消し（⌘Z）とやり直し（⇧⌘Z）の履歴。いまの編集内容は `imageContent`
     @Published private(set) var imageHistory = ImageEditHistory() {
         // 描き込みや取り消しをしたら、直前の保存やコピーの失敗の知らせは古くなる。
         // 知らせは画像の上に重ねて出すため、残すと画像の上端を隠し続ける
@@ -626,6 +626,16 @@ final class ImageEditorModel: ObservableObject {
         }
         guard imageHistory.canUndo else { return }
         imageHistory = imageHistory.undone()
+        if selectedID != nil, selectedAnnotation == nil { deselect() }
+    }
+
+    /// やり直せる手があるか。文字を打ち直している間は、打ち直している注釈そのものが
+    /// 消えたり変わったりするため、やり直さない
+    var canRedoImageEdit: Bool { imageHistory.canRedo && imageTextEntry?.retyping == nil }
+
+    func redoImageEdit() {
+        guard canRedoImageEdit else { return }
+        imageHistory = imageHistory.redone()
         if selectedID != nil, selectedAnnotation == nil { deselect() }
     }
 
