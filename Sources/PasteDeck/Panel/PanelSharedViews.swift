@@ -303,7 +303,8 @@ struct PanelHintBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // コマンドパレットは地に合わせた色の区切り線を自前で引くため、ここでは出さない
+            // コマンドパレットは地に合わせた色の区切り線を自前で引き、ガラスの土台では
+            // 不透明の面やカードとの境目で分かるため、ここでは出さない
             if palette == nil {
                 Divider()
                     .opacity(0.4)
@@ -397,7 +398,7 @@ struct PanelEditorOverlay: View {
     }
 }
 
-/// パネルの地の面
+/// 下端バーの地の面。ガラスの土台を使えない macOS 26 より前で敷く
 struct PanelBackground: View {
     var body: some View {
         ZStack {

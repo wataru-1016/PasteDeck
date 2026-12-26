@@ -24,8 +24,7 @@ struct TextEditorOverlay: View {
     }
 
     private var editorCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
-        return VStack(alignment: .leading, spacing: 10 * scale) {
+        VStack(alignment: .leading, spacing: 10 * scale) {
             header
             if viewModel.editingDiscardsDecoration {
                 decorationWarning
@@ -35,9 +34,7 @@ struct TextEditorOverlay: View {
         }
         .padding(18 * scale)
         .frame(width: 620 * scale)
-        .background(shape.fill(Color(nsColor: .windowBackgroundColor)))
-        .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        .modifier(OverlayCard(scale: scale))
     }
 
     private var header: some View {

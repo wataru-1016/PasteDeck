@@ -128,7 +128,6 @@ extension StrokeWeight {
 /// （⌘↩ で保存、⌘Z で取り消し、esc で中止、1〜9、0 で道具の切り替え、V で選択モード）
 struct ImageEditorOverlay: View {
     private enum Metrics {
-        static let cardCornerRadius: CGFloat = 16
         static let cardPadding: CGFloat = 14
         /// カードの外側に空ける余白
         static let cardMargin: CGFloat = 20
@@ -200,7 +199,8 @@ struct ImageEditorOverlay: View {
         }
         .padding(Metrics.cardPadding)
         .frame(maxWidth: Metrics.maxCardWidth)
-        .modifier(ImageEditorCardBackground(cornerRadius: Metrics.cardCornerRadius))
+        // 道具の並びと同じく、カードもパレットの大きさの倍率では変えない
+        .modifier(OverlayCard(scale: 1))
         .padding(Metrics.cardMargin)
     }
 
@@ -324,7 +324,7 @@ struct ImageEditorOverlay: View {
 
     private var canvas: some View {
         ZStack {
-            // 画像の下は不透明の地にする。透過のある画像でも、背後のガラスや素材が透けない
+            // 画像の下は、カードの地と違う不透明の色にする。画像の余白とカードの境目が分かる
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color(nsColor: .underPageBackgroundColor))
 

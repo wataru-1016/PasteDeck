@@ -59,6 +59,8 @@ enum PanelLayout {
     static let compactHeaderHeight: CGFloat = 88
     /// 区切り線の太さ
     static let paletteSeparatorThickness: CGFloat = 1
+    /// ガラスの土台と、履歴と内容を載せる不透明の面との間に見せるガラスの幅
+    static let paletteContentInset: CGFloat = 8
     /// カーソル位置を起点に開くとき、起点（入力位置やマウスポインタ）とパレットの間に空ける距離
     static let cursorAnchorGap: CGFloat = 6
 
@@ -100,13 +102,16 @@ enum PanelLayout {
         return standardHeight * scale
     }
 
-    /// コンパクトパレットの窓の高さ（上部 + 区切り線 + リスト 5 行ぶん）。
+    /// コンパクトパレットの窓の高さ（上部 + リスト 5 行ぶん + 区切り線か、ガラスの土台では面の下の余白）。
     /// シークレットモードや複数選択の帯が出ている間は、帯の分だけリストが縮む（窓は伸ばさない。
     /// 帯のたびに窓を伸縮させると、拡大プレビューや編集で広げて戻す動きと競合するため）
     static func compactPaletteHeight(scale: CGFloat) -> CGFloat {
-        compactHeaderHeight * scale
-            + paletteSeparatorThickness
+        let edge = PanelStyle.compactPalette.usesGlassBase
+            ? paletteContentInset * scale
+            : paletteSeparatorThickness
+        return compactHeaderHeight * scale
             + paletteListHeight(rows: compactListRowCount, scale: scale)
+            + edge
     }
 
     /// 開いたときのコンパクトパレットの枠。上端は通常のコマンドパレットの枠とそろえる。

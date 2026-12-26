@@ -449,36 +449,3 @@ struct ImageResizePanel: View {
         return ImageEditRules.sizeLabel(pixelWidth: Int(size.width), pixelHeight: Int(size.height)) + " px"
     }
 }
-
-// MARK: - 編集カードの地
-
-/// 編集カードの地。macOS 26 以降はガラス、それより前は半透明の素材を敷く。
-///
-/// どちらも画像の下には効かせない（キャンバスは不透明の地の上に描く）。
-/// 黒塗りの塗り残しを確かめるときに、透けや映り込みが邪魔になるため
-struct ImageEditorCardBackground: ViewModifier {
-    let cornerRadius: CGFloat
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            content
-                .glassEffect(
-                    .regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)),
-                    in: shape
-                )
-                .shadow(color: .black.opacity(0.3), radius: 24, y: 8)
-        } else {
-            content
-                // 素材の上に地の色を薄く重ね、背後の明るさに文字が埋もれないようにする
-                .background {
-                    ZStack {
-                        shape.fill(.regularMaterial)
-                        shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.6))
-                    }
-                }
-                .overlay(shape.stroke(Color.primary.opacity(0.14), lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
-        }
-    }
-}

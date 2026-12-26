@@ -20,26 +20,33 @@ struct PanelRootView: View {
 struct PanelView: View {
     @ObservedObject var viewModel: PanelViewModel
     @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 上部・カード列・帯に共通の左右の余白
+    private static let horizontalPadding: CGFloat = 20
+    private static let bandCornerRadius: CGFloat = 8
+
+    private var colors: PaletteColors { PaletteColors.resolve(colorScheme) }
+    private var usesGlassBase: Bool { viewModel.panelStyle.usesGlassBase }
+    /// ガラスの上に直接載せる部品の配色。ガラスを使わないときは nil にして、従来の色で描かせる
+    private var chromeColors: PaletteColors? { usesGlassBase ? colors.onGlass : nil }
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            if viewModel.isTemporaryMode {
-                TemporaryModeBanner(viewModel: viewModel)
-            }
-            if SelectionStatusBar.isVisible(for: viewModel) {
-                SelectionStatusBar(viewModel: viewModel)
-            }
+                .environment(\.paletteColors, chromeColors)
+            statusBands
             content
             PanelHintBar(viewModel: viewModel)
+                .environment(\.paletteColors, chromeColors)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PanelBackground())
+        .background(background)
         .overlay(PanelEditorOverlay(viewModel: viewModel))
         .clipShape(panelShape)
         .overlay(
             panelShape.stroke(
-                viewModel.isTemporaryMode ? Color.purple.opacity(0.55) : .white.opacity(0.14),
+                frameStrokeColor,
                 lineWidth: viewModel.isTemporaryMode ? 1.5 : 1
             )
         )
@@ -59,6 +66,21 @@ struct PanelView: View {
         }
     }
 
+    /// 外枠の色。ガラスは縁を自分で描くため、枠を重ねない（シークレットモードの印は残す）
+    private var frameStrokeColor: Color {
+        if viewModel.isTemporaryMode { return Color.purple.opacity(0.55) }
+        return usesGlassBase ? .clear : .white.opacity(0.14)
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        if #available(macOS 26.0, *), usesGlassBase {
+            GlassBase(shape: panelShape, tint: colors.background.opacity(PaletteColors.glassTintOpacity))
+        } else {
+            PanelBackground()
+        }
+    }
+
     private var panelShape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(cornerRadii: .init(
             topLeading: 18,
@@ -68,13 +90,43 @@ struct PanelView: View {
         ))
     }
 
+    // MARK: - 帯
+
+    /// シークレットモードと複数選択の帯。文字に色が付いていてガラスの上では読みにくいため、
+    /// ガラスの土台では、カード列と幅をそろえた不透明の面に載せる
+    @ViewBuilder
+    private var statusBands: some View {
+        if !usesGlassBase {
+            bands
+        } else if viewModel.isTemporaryMode || SelectionStatusBar.isVisible(for: viewModel) {
+            VStack(spacing: 0) { bands }
+                .environment(\.paletteColors, colors)
+                .modifier(ContentSurface(
+                    cornerRadius: Self.bandCornerRadius,
+                    fill: colors.background.opacity(colors.backgroundOpacity),
+                    stroke: colors.frameStroke
+                ))
+                .padding(.horizontal, Self.horizontalPadding)
+        }
+    }
+
+    @ViewBuilder
+    private var bands: some View {
+        if viewModel.isTemporaryMode {
+            TemporaryModeBanner(viewModel: viewModel)
+        }
+        if SelectionStatusBar.isVisible(for: viewModel) {
+            SelectionStatusBar(viewModel: viewModel)
+        }
+    }
+
     // MARK: - 上部バー
 
     private var topBar: some View {
         HStack(spacing: 14) {
             HStack(spacing: 7) {
                 Image(systemName: "square.stack.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(chromeColors?.accent ?? Color.accentColor)
                 Text("PasteDeck")
                     .font(.system(.headline, design: .rounded))
             }
@@ -93,7 +145,7 @@ struct PanelView: View {
 
             VisibleCountLabel(viewModel: viewModel)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Self.horizontalPadding)
         .padding(.top, 12)
         .padding(.bottom, 8)
     }
@@ -104,6 +156,7 @@ struct PanelView: View {
     private var content: some View {
         if viewModel.visible.isEmpty {
             PanelEmptyState(viewModel: viewModel)
+                .environment(\.paletteColors, chromeColors)
         } else {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -122,7 +175,7 @@ struct PanelView: View {
                             .id(item.id)
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, Self.horizontalPadding)
                     .padding(.top, 2)
                     .padding(.bottom, 8)
                 }
