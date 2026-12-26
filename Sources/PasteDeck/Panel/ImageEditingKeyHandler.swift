@@ -17,7 +17,7 @@ struct ImageEditingKeyHandler {
     ///
     /// 文字と数値の欄を出していない間は、⌘ を伴わないキーをここですべて消費する。通してしまうと
     /// 編集画面の裏で検索が絞り込まれ、閉じたときに履歴の並びが変わってしまう。
-    /// ⌘Z も横取りする（メインメニューの「取り消す」はテキスト欄向けのため）
+    /// ⌘Z と ⇧⌘Z も横取りする（メインメニューの「取り消す」「やり直す」はテキスト欄向けのため）
     func handle(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> NSEvent? {
         // 数値欄が先。文字の入力欄を出したまま大きさを変えることがあり、
         // そのとき打った数字は道具の切り替えではなく数値欄へ届かなければならない
@@ -46,6 +46,9 @@ struct ImageEditingKeyHandler {
             return nil
         case 6 where modifiers == .command:  // ⌘Z
             editor.undoImageEdit()
+            return nil
+        case 6 where modifiers == [.command, .shift]:  // ⇧⌘Z
+            editor.redoImageEdit()
             return nil
         case 9 where modifiers.isEmpty:  // V
             editor.enterSelectMode()

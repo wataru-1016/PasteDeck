@@ -46,21 +46,46 @@ struct ImageSelectButton: View {
     }
 }
 
-/// 道具の列の右端に置く「元に戻す」
-struct ImageUndoButton: View {
-    private static let shortcutKey = "⌘Z"
+/// 道具の列の右端に並べる「元に戻す」と「やり直す」
+struct ImageHistoryButton: View {
+    enum Direction {
+        case undo, redo
 
+        var label: String {
+            switch self {
+            case .undo: return "元に戻す"
+            case .redo: return "やり直す"
+            }
+        }
+
+        var symbolName: String {
+            switch self {
+            case .undo: return "arrow.uturn.backward"
+            case .redo: return "arrow.uturn.forward"
+            }
+        }
+
+        /// 割り当ては `ImageEditingKeyHandler.handle` と合わせる
+        var shortcutKey: String {
+            switch self {
+            case .undo: return "⌘Z"
+            case .redo: return "⇧⌘Z"
+            }
+        }
+    }
+
+    let direction: Direction
     let isEnabled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.uturn.backward")
+            Image(systemName: direction.symbolName)
         }
-        .buttonStyle(CircleIconButtonStyle(key: Self.shortcutKey, isSelected: false))
+        .buttonStyle(CircleIconButtonStyle(key: direction.shortcutKey, isSelected: false))
         .disabled(!isEnabled)
-        .help("元に戻す（\(Self.shortcutKey)）")
-        .accessibilityLabel("元に戻す")
+        .help("\(direction.label)（\(direction.shortcutKey)）")
+        .accessibilityLabel(direction.label)
     }
 }
 

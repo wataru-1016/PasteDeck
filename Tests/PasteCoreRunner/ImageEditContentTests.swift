@@ -133,6 +133,33 @@ func runImageEditContentTests(_ t: TestHarness) {
         t.expect(history.current.strokes == [pen, arrow], "元の履歴は書き換えない")
     }
 
+    t.run("取り消した手を、取り消したのと逆の順にやり直せる") { t in
+        let history = try t.require(
+            recorded([.stroke(pen), .stroke(arrow)], imageSize: CGSize(width: 200, height: 200)),
+            "2 手とも受け付ける"
+        )
+        t.expect(!history.canRedo && history.redone() == history, "取り消す前はやり直せない")
+
+        let undone = history.undone().undone()
+        t.expect(undone.canRedo, "取り消したあとはやり直せる")
+        let once = undone.redone()
+        t.expect(once.current.strokes == [pen], "最後に取り消した手から戻る")
+        t.expect(once.canUndo && once.canRedo, "途中では、取り消しもやり直しもできる")
+        t.expect(once.redone() == history, "すべてやり直すと、取り消す前と同じになる")
+        t.expect(!once.redone().canRedo, "最後まで戻るとやり直せない")
+    }
+
+    t.run("取り消したあとに新しい手を加えると、やり直せなくなる") { t in
+        let size = CGSize(width: 200, height: 200)
+        let undone = try t.require(recorded([.stroke(pen)], imageSize: size), "受け付ける").undone()
+        t.expect(undone.recording(undone.current).canRedo, "内容が変わらない手では、やり直せるまま")
+
+        let next = try t.require(undone.current.applying(.stroke(arrow), imageSize: size), "受け付ける")
+        let recorded = undone.recording(next)
+        t.expect(!recorded.canRedo, "新しい手を加えたら、やり直せない")
+        t.expect(recorded.redone().current.strokes == [arrow], "やり直しても新しい内容のまま")
+    }
+
     t.run("内容が変わらない手は履歴に積まない") { t in
         t.expect(!ImageEditHistory().recording(.empty).canUndo, "同じ内容では取り消しの手が増えない")
     }
