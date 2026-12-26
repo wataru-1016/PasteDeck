@@ -17,7 +17,7 @@ struct TextEditorOverlay: View {
             // 覆いを押したときは取り消し扱いにする
             Rectangle()
                 .fill(.black.opacity(0.5))
-                .onTapGesture { viewModel.cancelEditing() }
+                .onTapGesture { viewModel.requestCancelEditing() }
 
             editorCard
         }
@@ -47,19 +47,15 @@ struct TextEditorOverlay: View {
             if let name = viewModel.editingItem?.sourceAppName {
                 Text(name)
                     .font(.caption(scale: scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
             }
             Spacer(minLength: 0)
         }
     }
 
     private var decorationWarning: some View {
-        HStack(spacing: 6 * scale) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text("保存すると書式（文字色・太さ・大きさ）は破棄され、プレーンテキストになります")
-        }
-        .font(.caption(scale: scale))
-        .foregroundStyle(.orange)
+        WarningLabel(text: "保存すると書式（文字色・太さ・大きさ）は破棄され、プレーンテキストになります")
+            .font(.caption(scale: scale))
     }
 
     private var editor: some View {
@@ -72,13 +68,17 @@ struct TextEditorOverlay: View {
             .frame(height: 150 * scale)
             .background(shape.fill(Color.primary.opacity(0.06)))
             .overlay(shape.stroke(
-                editorFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1),
+                editorFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(DisplayAccessibility.outlineOpacity(0.1)),
                 lineWidth: 1
             ))
-            .onAppear {
-                // パネル表示直後と同じ理由で、レイアウトが決まってからフォーカスを移す
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { editorFocused = true }
-            }
+            .onAppear { focusEditor() }
+            // 保存していない編集を残したままパネルを開き直したときは、onAppear が走らない
+            .onChange(of: viewModel.showToken) { focusEditor() }
+    }
+
+    private func focusEditor() {
+        // パネル表示直後と同じ理由で、レイアウトが決まってからフォーカスを移す
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { editorFocused = true }
     }
 
     private var footer: some View {
@@ -86,15 +86,15 @@ struct TextEditorOverlay: View {
             Text("\(viewModel.editingText.count) 文字")
                 .font(.caption(scale: scale))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.readableSecondary)
 
             Spacer(minLength: 12 * scale)
 
-            Text("⌘↩ 保存　esc 取り消し")
+            Text("⌘↩ 保存　esc キャンセル")
                 .font(.caption(scale: scale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Color.readableSecondary)
 
-            Button("取り消す") { viewModel.cancelEditing() }
+            Button("キャンセル") { viewModel.requestCancelEditing() }
             Button("保存") { viewModel.commitEditing() }
                 .buttonStyle(.borderedProminent)
         }

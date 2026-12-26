@@ -161,13 +161,50 @@ public final class HistoryStore: ObservableObject {
         persistIndex()
     }
 
-    public func delete(_ id: UUID) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+    /// 消したアイテムを返す。`restore(_:)` に渡すと元へ戻せる。
+    /// 実データはディスクから消えているため、戻さないなら呼び出し側が捨てるだけでよい
+    @discardableResult
+    public func delete(_ id: UUID) -> DeletedItem? {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
+        let deleted = DeletedItem(
+            item: items[index],
+            index: index,
+            flavors: loadFlavors(id: id),
+            isTemporary: isTemporaryMode
+        )
         deleteFlavors(id: id)
         var updated = items
         updated.remove(at: index)
         items = updated
         persistIndex()
+        return deleted
+    }
+
+    /// 消したアイテムを元の位置へ戻す。戻したアイテム（同じ内容をコピーし直していたら、
+    /// そのアイテム）の ID を返し、戻せなければ nil を返す
+    public func restore(_ deleted: DeletedItem) -> UUID? {
+        // 通常の履歴をシークレット履歴へ（またはその逆に）混ぜない
+        guard deleted.isTemporary == isTemporaryMode else { return nil }
+
+        // 消したあとに同じ内容をコピーし直していたら、二重に並べずピン留めだけ引き継ぐ
+        if let index = items.firstIndex(where: { $0.contentHash == deleted.item.contentHash }) {
+            if deleted.item.isPinned, !items[index].isPinned { togglePin(items[index].id) }
+            return items[index].id
+        }
+
+        if let flavors = deleted.flavors {
+            do {
+                try saveFlavors(flavors, id: deleted.item.id)
+            } catch {
+                Log.error("削除した履歴を戻せませんでした: \(error)")
+                return nil
+            }
+        }
+        var updated = items
+        updated.insert(deleted.item, at: min(deleted.index, updated.count))
+        items = updated
+        persistIndex()
+        return deleted.item.id
     }
 
     /// 貼り付け時に呼ぶ。アイテムを先頭へ移動し、コピー時刻を更新する

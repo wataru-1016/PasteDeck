@@ -11,6 +11,11 @@ struct KeyHintsView: View {
     let alternatePaste: AlternatePaste
     /// 選択を動かす矢印と Space の役割は表示スタイルで変わるため、外から受け取る
     let style: PanelStyle
+    /// 削除を ⌘Z で戻せるか。戻せる間だけ案内を足す
+    let canUndoDelete: Bool
+    /// 選択中の項目で編集（⌘E）と文字の読み取り（⌘R）が使えるか。使えないキーは案内しない
+    let canEdit: Bool
+    let canRecognizeText: Bool
 
     @Environment(\.paletteColors) private var palette
     @Environment(\.paletteScale) private var scale
@@ -51,6 +56,15 @@ struct KeyHintsView: View {
         }
         pasteGroup.append(KeyHint(key: isCondensed ? "⌘C" : "⌘C / ⌥↩", label: "コピー"))
 
+        // 選んだ項目で出入りする案内は組の後ろに置き、ピンと削除の位置がずれないようにする
+        var itemGroup = [
+            KeyHint(key: "⌘P", label: "ピン"),
+            KeyHint(key: "⌘⌫", label: "削除"),
+        ]
+        if canUndoDelete { itemGroup.append(KeyHint(key: "⌘Z", label: "元に戻す")) }
+        if canEdit { itemGroup.append(KeyHint(key: "⌘E", label: "編集")) }
+        if canRecognizeText { itemGroup.append(KeyHint(key: "⌘R", label: "文字を読む")) }
+
         var result = [
             // 見る・選ぶ
             [
@@ -61,12 +75,7 @@ struct KeyHintsView: View {
             // 貼る・コピーする
             pasteGroup,
             // 項目を変える
-            [
-                KeyHint(key: "⌘E", label: "編集"),
-                KeyHint(key: "⌘R", label: "文字を読む"),
-                KeyHint(key: "⌘P", label: "ピン"),
-                KeyHint(key: "⌘⌫", label: "削除"),
-            ],
+            itemGroup,
         ]
         if !isCondensed {
             result.append([KeyHint(key: "esc", label: "閉じる")])

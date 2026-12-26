@@ -78,7 +78,7 @@ struct PalettePreviewPane: View {
                 }
                 Text(ItemPreviewMeta.summary(for: item))
                     .font(.caption(scale: scale))
-                    .foregroundStyle(paletteStyle(palette?.secondaryText, else: .secondary))
+                    .foregroundStyle(paletteStyle(palette?.secondaryText, else: Color.readableSecondary))
                     .lineLimit(1)
             }
 
@@ -93,6 +93,7 @@ struct PalettePreviewPane: View {
             .buttonStyle(.bordered)
             .scaledControl(.small, scale: scale)
             .help("拡大プレビュー（Space / ⌘Y）")
+            .accessibilityLabel("拡大プレビュー")
         }
     }
 

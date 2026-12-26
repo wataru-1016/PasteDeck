@@ -3,12 +3,9 @@ import SwiftUI
 
 /// 設定ウィンドウ。メニューの「設定…」から開く
 final class SettingsWindowController: NSObject, NSWindowDelegate {
-    static let contentSize = CGSize(width: 580, height: 480)
-
     let model: SettingsModel
     private let shortcutSettings: ShortcutSettingsController
     private let excludedAppsSettings: ExcludedAppsSettingsController
-    private let navigation = SettingsNavigation()
     private var window: NSWindow?
     private var activationObserver: NSObjectProtocol?
 
@@ -53,6 +50,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // メニューバーアプリ（.accessory）はアクティブ化しないとウィンドウが前面に出ない
         NSApp.activate(ignoringOtherApps: true)
         if isNewWindow {
+            (window.contentViewController as? SettingsTabViewController)?.fitWindow()
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
@@ -74,22 +72,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let view = SettingsView(
-            model: model,
-            navigation: navigation,
-            shortcutView: shortcutSettings.makeView(),
-            excludedAppsView: excludedAppsSettings.makeView(),
-            onLeaveShortcuts: { [weak self] in self?.shortcutSettings.stopRecording() },
-            onClose: { [weak self] in self?.window?.close() }
-        )
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: Self.contentSize),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "PasteDeck の設定"
-        window.contentView = NSHostingView(rootView: view)
+        let tabs = SettingsTabViewController { tab in
+            SettingsView(
+                tab: tab,
+                model: model,
+                shortcutView: shortcutSettings.makeView(),
+                excludedAppsView: excludedAppsSettings.makeView(),
+                onClose: { [weak self] in self?.window?.close() }
+            )
+        }
+        tabs.onLeave = { [weak self] tab in
+            // 記録中のまま「操作」を離れると、外したホットキーが戻らない
+            if tab == .controls { self?.shortcutSettings.stopRecording() }
+        }
+        let window = NSWindow(contentViewController: tabs)
+        window.styleMask = [.titled, .closable]
+        window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
         window.delegate = self
         return window

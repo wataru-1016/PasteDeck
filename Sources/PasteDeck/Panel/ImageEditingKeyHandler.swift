@@ -67,7 +67,7 @@ struct ImageEditingKeyHandler {
         } else if editor.selectedAnnotation != nil {
             editor.deselect()
         } else {
-            viewModel.cancelEditing()
+            viewModel.requestCancelEditing()
         }
     }
 
