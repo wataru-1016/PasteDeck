@@ -10,6 +10,12 @@
   履歴は Mac の中だけに、既定で暗号化して保存します。
 </p>
 
+<p align="center">
+  <a href="docs/images/promo.mp4"><img src="docs/images/promo.gif" width="800" alt="PasteDeck の紹介動画の冒頭。コピーをためて、⇧⌘V で呼び出して貼り付ける"></a><br>
+  <a href="docs/images/promo.mp4"><b>▶ 紹介動画を見る</b></a>（54 秒・音あり）<br>
+  <sub>画面は、説明用に簡略化した絵です。</sub>
+</p>
+
 ## 使い方は 3 手
 
 | 1. いつもどおりコピー | 2. ⇧⌘V で開く | 3. 選んで ↩ |
