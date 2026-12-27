@@ -34,6 +34,11 @@ swift run PasteCoreTestRunner   # コアロジックのテスト（303 件）
 
 アイコンはコードで描画しています。[scripts/generate-icon.swift](../scripts/generate-icon.swift) を編集して `./scripts/build-icon.sh` を実行すると、`Resources/AppIcon.icns` と `docs/images/icon.png` が作り直されます。16・32 pt には、文字の行を省いた簡略版（`--small`）を使います（Retina 用だけ。理由はスクリプトのコメントを参照）。
 
+macOS 26 以降では、アイコンの外観（ダーク・クリア・淡色）に合わせて絵が変わります。元は [Resources/AppIcon.icon](../Resources/AppIcon.icon) で、Icon Composer で開いて直せます。`./scripts/build-icon.sh` が、これをアプリ用の `Resources/Assets.car` に変換します。
+
+- 絵を変えるときは、`generate-icon.swift` と `AppIcon.icon` の両方を直してください。片方を直しても、もう片方には反映されません。
+- `build-icon.sh` には、フル Xcode 26 以降が要ります。変換済みの `Assets.car` をリポジトリに置いているので、`build-app.sh` は Command Line Tools だけで動きます。
+
 ```text
 Sources/
 ├── PasteCore/            # AppKit 非依存のコアロジック（テスト対象）

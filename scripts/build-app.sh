@@ -22,6 +22,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/PasteDeck "$APP/Contents/MacOS/PasteDeck"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# 外観ごとに変わるアイコン。変換済みを置くのは、変換（scripts/build-icon.sh）にフル Xcode が要るため
+cp Resources/Assets.car "$APP/Contents/Resources/Assets.car"
 
 echo "==> ad-hoc 署名"
 codesign --force --sign - "$APP"
