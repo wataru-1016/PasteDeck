@@ -1,9 +1,16 @@
 #!/bin/bash
-# アプリアイコンを描き直し、Resources/AppIcon.icns と docs/images/icon.png を作る
-# 絵そのものは scripts/generate-icon.swift で変える
+# アプリアイコンを作り直す（Xcode 26 以降が必要。普段のビルドには要らない）
+# - Resources/AppIcon.icns と docs/images/icon.png: scripts/generate-icon.swift で描く
+# - Resources/Assets.car: Resources/AppIcon.icon を変換する。外観（ダーク・クリア・淡色）ごとに変わる
+# 絵を変えるときは、generate-icon.swift と AppIcon.icon（Icon Composer で開ける）の両方を直す
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+if ! xcrun --find actool >/dev/null 2>&1; then
+    echo "エラー: actool が見つかりません。Xcode を入れ、xcode-select で選んでから実行してください" >&2
+    exit 1
+fi
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -34,4 +41,14 @@ done
 
 iconutil -c icns "$ICONSET" -o Resources/AppIcon.icns
 resize "$FULL" 256 docs/images/icon.png
-echo "==> 完了: Resources/AppIcon.icns, docs/images/icon.png"
+
+echo "==> 外観ごとに変わるアイコンを変換"
+MIN_OS_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)"
+COMPILED="$WORK_DIR/compiled"
+mkdir "$COMPILED"
+xcrun actool Resources/AppIcon.icon --compile "$COMPILED" --app-icon AppIcon \
+    --platform macosx --minimum-deployment-target "$MIN_OS_VERSION" \
+    --output-partial-info-plist "$WORK_DIR/partial.plist" \
+    --errors --warnings --output-format human-readable-text
+cp "$COMPILED/Assets.car" Resources/Assets.car
+echo "==> 完了: Resources/AppIcon.icns, Resources/Assets.car, docs/images/icon.png"

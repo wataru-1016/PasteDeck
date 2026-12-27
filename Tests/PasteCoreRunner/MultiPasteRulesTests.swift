@@ -23,6 +23,12 @@ func runMultiPasteRulesTests(_ t: TestHarness) {
         t.expect(MultiPasteRules.orderNumber(of: b, in: [a, b]) == 2, "2 番目")
         t.expect(MultiPasteRules.orderNumber(of: c, in: [a, b]) == nil, "未選択")
     }
+    t.run("選択中の項目をつかむとまとめて、選んでいない項目をつかむとそれだけを運ぶ") { t in
+        t.expect(MultiPasteRules.draggedIDs(grabbing: a, in: [c, a, b]) == [c, a, b], "選んだ順のまま全件")
+        t.expect(MultiPasteRules.draggedIDs(grabbing: c, in: [a, b]) == [c], "選んでいない項目")
+        t.expect(MultiPasteRules.draggedIDs(grabbing: a, in: [a]) == [a], "1 件だけ選択")
+        t.expect(MultiPasteRules.draggedIDs(grabbing: a, in: []) == [a], "選択なし")
+    }
     t.run("空と単体の貼り付け") { t in
         t.expect(MultiPasteRules.plan(for: []) == nil, "空")
         for kind in ItemKind.allCases {

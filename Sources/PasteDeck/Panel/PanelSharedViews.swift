@@ -333,9 +333,7 @@ struct SelectionStatusBar: View {
     var body: some View {
         HStack(spacing: 8 * scale) {
             if let feedback = viewModel.actionFeedback {
-                Text(isCompact && feedback == PanelViewModel.mixedCopyFeedback
-                     ? PanelViewModel.mixedCopyFeedbackShort
-                     : feedback)
+                Text(isCompact ? PanelViewModel.shortFeedback(for: feedback) : feedback)
             } else {
                 let sequential = { if case .sequential = viewModel.markedPlan { return true }; return false }()
                 Text(sequential
@@ -494,7 +492,7 @@ struct PanelBackground: View {
 // MARK: - 履歴 1 件分の操作
 
 /// カードと行に共通のマウス操作（クリックで選択、⌘クリックで複数選択、
-/// ダブルクリックで貼り付け、掴んでドラッグで書き出し）
+/// ダブルクリックで貼り付け、掴んでドラッグで書き出し。複数選択した項目を掴めばまとめて運ぶ）
 private struct ItemInteractions: ViewModifier {
     /// ここまで動かしたらドラッグと見なす。小さすぎると、
     /// 選ぼうとしたクリックの手ぶれで項目が飛び出してしまう

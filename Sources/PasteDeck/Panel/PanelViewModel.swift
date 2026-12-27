@@ -13,6 +13,9 @@ final class PanelViewModel: ObservableObject {
     static let mixedCopyFeedback = "テキストと画像・ファイルが混在しているためまとめてコピーできません（↩ で順番に貼り付けできます）"
     /// 同じ案内の短い文。コンパクトパレットの狭い帯でも、肝心の「↩ で順番に貼り付け」まで読めるようにする
     static let mixedCopyFeedbackShort = "混在のためまとめてコピー不可（↩ で順番に貼り付け）"
+    /// 混ざった複数選択をドラッグしようとしたときの案内
+    static let mixedDragFeedback = "テキストと画像・ファイルが混在しているためまとめてドラッグできません（↩ で順番に貼り付けできます）"
+    static let mixedDragFeedbackShort = "混在のためまとめてドラッグ不可（↩ で順番に貼り付け）"
     @Published var query = "" {
         didSet {
             guard query != oldValue else { return }
@@ -180,6 +183,15 @@ final class PanelViewModel: ObservableObject {
     }
 
     func resumeMonitoring() { onResumeMonitoring?() }
+
+    /// 狭い帯に出す文。短い言い方が無い案内は、そのまま返す
+    static func shortFeedback(for feedback: String) -> String {
+        switch feedback {
+        case mixedCopyFeedback: return mixedCopyFeedbackShort
+        case mixedDragFeedback: return mixedDragFeedbackShort
+        default: return feedback
+        }
+    }
 
     /// 操作できなかった理由などを、帯（拡大プレビュー中は下端）に短く出す
     func showNotice(_ message: String) {
@@ -351,18 +363,33 @@ final class PanelViewModel: ObservableObject {
     /// カードを Finder などへドラッグする。渡せるものが無ければ何も起きない。
     ///
     /// 貼り付けと違って前面アプリを選ばないため、パネルを開いたまま
-    /// 目的の場所へ直接置ける（複数ファイルの履歴も一式のまま渡せる）
+    /// 目的の場所へ直接置ける（複数ファイルの履歴も一式のまま渡せる）。
+    /// 複数選択した項目をつかんだときは、選んだ順にまとめて運ぶ
     func beginDrag(_ item: ClipboardItem) {
         guard dragSession == nil else { return }
-        dragSession = CardDragSession.begin(item: item, store: store) { [weak self] didDrop in
+        let items = draggedItems(grabbing: item)
+        if case .sequential = MultiPasteRules.plan(for: items) {
+            // 動かしている間は何度も呼ばれる。同じ案内を繰り返し読み上げない
+            if actionFeedback != Self.mixedDragFeedback { showNotice(Self.mixedDragFeedback) }
+            return
+        }
+        dragSession = CardDragSession.begin(items: items, store: store) { [weak self] didDrop in
             guard let self else { return }
             self.dragSession = nil
             // 置いたときだけ、貼り付けたときと同じ扱いにする。使ったものが先頭に
             // 来ないと、次に開いたときまた探し直すことになる。
             // どこにも置かずに放したときは履歴の並びを触らない
-            if didDrop { self.store.moveToFront(item.id) }
+            if didDrop {
+                for id in MultiPasteRules.moveToFrontOrder(for: items.map(\.id)) { self.store.moveToFront(id) }
+            }
             self.onDragEnded?(didDrop)
         }
+    }
+
+    /// `item` をつかんだときに運ぶ項目。複数選択に入っていれば、選んだ順の全件
+    func draggedItems(grabbing item: ClipboardItem) -> [ClipboardItem] {
+        let ids = MultiPasteRules.draggedIDs(grabbing: item.id, in: markedIDs)
+        return ids.count > 1 ? markedItems : [item]
     }
 
     /// ⇧↩ を押すと何が起きるか。選んでいるアイテムの種別で変わるためヒント表示に使う。

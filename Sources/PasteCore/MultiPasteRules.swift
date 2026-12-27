@@ -24,6 +24,12 @@ public enum MultiPasteRules {
         markedIDs.firstIndex(of: id).map { $0 + 1 }
     }
 
+    /// `id` の項目をつかんだときに運ぶもの。Finder と同じで、選択中のものをつかめば選択をまとめて、
+    /// 選んでいないものをつかめばそれだけを運ぶ
+    public static func draggedIDs(grabbing id: UUID, in markedIDs: [UUID]) -> [UUID] {
+        markedIDs.contains(id) ? markedIDs : [id]
+    }
+
     public static func plan(for items: [ClipboardItem]) -> MultiPastePlan? {
         guard let first = items.first else { return nil }
         guard items.count > 1 else { return .single(first.id) }

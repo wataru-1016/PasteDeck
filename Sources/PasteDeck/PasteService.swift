@@ -51,28 +51,16 @@ final class PasteService {
         case .sequential:
             return false
         case .joinedText:
-            let texts = items.map { item in
-                store.flavors(for: item.id)?[CaptureRules.plainTextType]
-                    .flatMap { String(data: $0, encoding: .utf8) } ?? item.preview
-            }
+            let text = MultiItemContent.joinedText(of: items, store: store)
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.setString(MultiPasteRules.joinTexts(texts), forType: .string)
+            pasteboard.setString(text, forType: .string)
         case .fileGroup:
-            var urls: [URL] = []
-            for item in items {
-                if item.kind == .fileList {
-                    urls += FileLinkRules.existing((item.fileURLs ?? []).compactMap { URL(string: $0) })
-                } else if let png = store.flavors(for: item.id)?[CaptureRules.pngType],
-                          let url = ImageFileExporter.write(png: png, item: item) {
-                    urls.append(url)
-                }
-            }
-            let unique = MultiPasteRules.deduplicatedURLStrings(urls.map(\.absoluteString)).compactMap(URL.init(string:))
-            guard !unique.isEmpty else { return false }
+            let urls = MultiItemContent.fileURLs(of: items, store: store)
+            guard !urls.isEmpty else { return false }
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.writeObjects(unique as [NSURL])
+            pasteboard.writeObjects(urls as [NSURL])
         }
         monitor.ignoreNextChange()
         for id in MultiPasteRules.moveToFrontOrder(for: items.map(\.id)) { store.moveToFront(id) }
