@@ -68,6 +68,7 @@ Sources/
     ├── EncryptionPreferences.swift # 履歴暗号化の有効設定（UserDefaults）
     ├── ExcludedAppPreferences.swift # 除外アプリ一覧の永続化（UserDefaults）
     ├── PasteService.swift        # 書き戻し + ⌘V 送出（CGEvent）
+    ├── MultiItemContent.swift    # 複数選択をまとめた中身（貼り付け・コピー・ドラッグで共通）
     ├── HotkeyManager.swift       # グローバルホットキーの登録・差し替え（Carbon）
     ├── HotkeyPreferences.swift   # ショートカットの永続化（UserDefaults）
     ├── StatusBarController.swift # メニューバー常駐

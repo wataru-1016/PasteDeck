@@ -15,6 +15,8 @@ final class CardDragSession: NSObject, NSDraggingSource {
     private static let iconSize = NSSize(width: 64, height: 64)
     /// 複数のファイルを重ねずに少しずつずらして持つための間隔
     private static let iconOffset: CGFloat = 12
+    /// ずらす枚数の上限。件数が多くても、絵がポインタから離れていかないようにする
+    private static let maxIconSteps = 5
 
     /// ドラッグが終わったときに呼ぶ。引数はどこかに置かれたかどうか
     private let onEnd: (_ didDrop: Bool) -> Void
@@ -23,10 +25,11 @@ final class CardDragSession: NSObject, NSDraggingSource {
         self.onEnd = onEnd
     }
 
-    /// ドラッグを開始する。渡せるものが無ければ nil を返す（呼び出し側は何もしない）。
+    /// ドラッグを開始する。`items` が 2 件以上なら、渡した順に 1 つへまとめて運ぶ。
+    /// 渡せるものが無ければ nil を返す（呼び出し側は何もしない）。
     /// 返したセッションは終わるまで呼び出し側で保持すること
     static func begin(
-        item: ClipboardItem,
+        items: [ClipboardItem],
         store: HistoryStore,
         onEnd: @escaping (_ didDrop: Bool) -> Void
     ) -> CardDragSession? {
@@ -38,7 +41,7 @@ final class CardDragSession: NSObject, NSDraggingSource {
               let view = event.window?.contentView
         else { return nil }
 
-        let writers = pasteboardWriters(for: item, store: store)
+        let writers = pasteboardWriters(for: items, store: store)
         guard !writers.isEmpty else { return nil }
 
         let session = CardDragSession(onEnd: onEnd)
@@ -61,6 +64,10 @@ final class CardDragSession: NSObject, NSDraggingSource {
         .copy
     }
 
+    /// 許しているのはコピーだけなので、修飾キーで操作は変えさせない。⌘ クリックで選んだまま
+    /// ⌘ を離さずに運ぶと、移動を求めたことになって置けなくなるため
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
     func draggingSession(
         _ session: NSDraggingSession,
         endedAt screenPoint: NSPoint,
@@ -72,7 +79,26 @@ final class CardDragSession: NSObject, NSDraggingSource {
 
     // MARK: - 渡すものの組み立て
 
-    /// ドラッグで渡すもの。渡せるものが無ければ空を返す
+    /// ドラッグで渡すもの。渡せるものが無ければ空を返す。
+    /// 2 件以上のときは、↩ のまとめて貼り付けと同じ中身にする
+    static func pasteboardWriters(
+        for items: [ClipboardItem],
+        store: HistoryStore
+    ) -> [NSPasteboardWriting] {
+        switch MultiPasteRules.plan(for: items) {
+        case .single:
+            return pasteboardWriters(for: items[0], store: store)
+        case .joinedText:
+            let text = MultiItemContent.joinedText(of: items, store: store)
+            return text.isEmpty ? [] : [text as NSString]
+        case .fileGroup:
+            return MultiItemContent.fileURLs(of: items, store: store).map { $0 as NSURL }
+        case .sequential, nil:
+            // 文字とファイルを一度に渡すと、置いた先が片方だけを受け取り、残りが黙って消えうる
+            return []
+        }
+    }
+
     private static func pasteboardWriters(
         for item: ClipboardItem,
         store: HistoryStore
@@ -133,7 +159,7 @@ final class CardDragSession: NSObject, NSDraggingSource {
     ) -> [NSDraggingItem] {
         writers.enumerated().map { offset, writer in
             let draggingItem = NSDraggingItem(pasteboardWriter: writer)
-            let shift = CGFloat(offset) * iconOffset
+            let shift = CGFloat(min(offset, maxIconSteps)) * iconOffset
             draggingItem.setDraggingFrame(
                 NSRect(
                     x: origin.x - iconSize.width / 2 + shift,
